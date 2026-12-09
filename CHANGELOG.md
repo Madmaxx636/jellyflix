@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.11 (2026-12-09)
+
+### Added
+- Back, Forward and Home buttons at the left of the top bar (a narrow window keeps only Back). Forward is greyed until you
+  have gone back, and Home until you are somewhere else. Keys: Alt+Left / Alt+Right (Ctrl+[ and Ctrl+] too) and Alt+Home;
+  the side buttons of a mouse work as well.
+- Every page you open now counts as a step, including the top-bar links (Movies, Shows, Search...). Before, using one of
+  those wiped the history, so Back could not return to the page you had been on. Opening the page you are already on does
+  nothing but scroll it to the top.
+
+### Changed
+- Forward builds the page again (it reloads its titles), where Back returns to the page as you left it.
+
 ## 1.0.10 (2026-12-09)
 
 ### Fixed
