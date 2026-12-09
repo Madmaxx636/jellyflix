@@ -12,6 +12,8 @@ PageBase {
     property var episodes: []
     property var similar: []
     property var extras: []
+    property var members: []          // what a collection holds
+    property bool membersLoaded: false
     property int season: 1
     property string picked: ""
     property string error: ""
@@ -46,6 +48,7 @@ PageBase {
             if (!it) { error = "Couldn't load this title (" + (r.status || r.error) + ")."; return }
             data = it
             if (it.Type === "Series") Api.episodes(it.Id, e => { episodes = e; var ep = e.find(x => !Flags.played(x)) || e[0]; if (ep) season = ep.ParentIndexNumber || 1 })
+            if (it.Type === "BoxSet") Api.items({ parentId: it.Id, types: ["Movie", "Series"], sortBy: "ProductionYear,SortName", lean: true }, r => { members = r.items; membersLoaded = true })
             Api.similar(it.Id, s => similar = s)
             Api.extras(it.Id, x => extras = x)
         })
@@ -86,6 +89,18 @@ PageBase {
                 active: page.box; width: parent.width
                 sourceComponent: Component { Item { width: body.width; height: 40; Text { x: page.width * 0.04; text: "In this collection"; color: "white"; font.pixelSize: 20; font.bold: true } } }
             }
+            Flow {
+                visible: page.box
+                x: page.width * 0.04; width: page.width * 0.92; spacing: 12
+                Repeater {
+                    model: page.members
+                    delegate: Item {
+                        width: Theme.landscape ? Theme.cardWideW : Theme.cardW; height: (Theme.landscape ? Theme.cardWideW * 9 / 16 : Theme.cardW * 1.5) + 18
+                        Card { item: modelData }
+                    }
+                }
+            }
+            Text { visible: page.box && page.membersLoaded && page.members.length === 0; x: page.width * 0.04; text: "Nothing in this collection yet."; color: Theme.muted; font.pixelSize: 17 }
 
             // tabs
             Row {

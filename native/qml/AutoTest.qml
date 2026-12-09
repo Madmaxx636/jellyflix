@@ -130,14 +130,24 @@ Item {
                     check("holiday: it finds the Twilight Zone Christmas episode", h.holiday.items.some(i => i.Type === "Episode" && i.Name === "The Night of the Meek"), h.holiday.items.filter(i => i.Type === "Episode").map(i => i.Name).join(", "))
                     check("holiday: the banner shows them, labelled", h.heroItems.length > 0 && h.heroItems.every(i => h.heroLabels[i.Id] !== undefined), h.heroItems.map(i => i.Name).join(", "))
                 }, 30000)
-                Nav.openTitle(h.movies[0])
-                details(h.movies[0])
+                Api.items({ types: ["BoxSet"], limit: 1, lean: true }, function (r) {
+                    var box = r.items[0]
+                    check("collection: the server has one to open", !!box)
+                    if (!box) { Nav.openTitle(h.movies[0]); details(h.movies[0]); return }
+                    Nav.openTitle(box)
+                    until("collection: its page lists what is in it", () => page("details") && page("details").data !== null && page("details").data.Id === box.Id && page("details").membersLoaded, function () {
+                        var d = page("details")
+                        check("collection: it shows the titles inside", d.members.length > 0 && d.members.every(m => m.Type === "Movie" || m.Type === "Series"), d.members.length + " titles")
+                        Nav.openTitle(h.movies[0])
+                        details(h.movies[0])
+                    })
+                })
             })
             })
         })
     }
     function details(movie) {
-        until("details: a title's page opens", () => page("details") && page("details").data !== null, function () {
+        until("details: a title's page opens", () => page("details") && page("details").data !== null && page("details").data.Id === movie.Id, function () {
             var d = page("details")
             check("details: it shows the title", d.data.Name === movie.Name, d.data.Name)
             check("details: it has tabs in a look that has them, and a play button", d.playTarget !== null, Theme.lookId)
