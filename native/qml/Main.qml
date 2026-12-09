@@ -94,6 +94,9 @@ ApplicationWindow {
                 id: nav
                 width: parent.width
                 route: win.route
+                canBack: win.canBack; canForward: win.canForward; atHome: win.atHome
+                onGoBack: win.back()
+                onGoForward: win.goForward()
                 scrolled: stack.currentItem ? stack.currentItem.contentY > 24 : false
                 query: win.route === "search" && stack.currentItem && stack.currentItem.q !== undefined ? stack.currentItem.q : ""
                 onSearch: text => win.searchFor(text)
@@ -124,7 +127,6 @@ ApplicationWindow {
     Item {
         id: edges
         anchors.fill: parent
-        readonly property bool canBack: player.active || stack.depth > 1
         Repeater {
             model: ["left", "right"]
             delegate: Item {
@@ -133,7 +135,7 @@ ApplicationWindow {
                 x: atLeft ? 0 : parent.width - 24; width: 24; height: parent.height; z: 50
                 DragHandler {
                     id: drag
-                    acceptedDevices: PointerDevice.TouchScreen; yAxis.enabled: false; enabled: edges.canBack
+                    acceptedDevices: PointerDevice.TouchScreen; yAxis.enabled: false; enabled: win.canBack
                     target: null
                     onActiveChanged: { if (!active) { var across = zone.atLeft ? activeTranslation.x : -activeTranslation.x; if (across >= 90) win.back() } }
                 }
@@ -156,7 +158,7 @@ ApplicationWindow {
             var now = Date.now()
             if (now - last > 250) { total = 0; fired = false }
             last = now
-            if (fired || !edges.canBack || now - Nav.rowScrolledAt < 400) return
+            if (fired || !win.canBack || now - Nav.rowScrolledAt < 400) return
             var dx = event.angleDelta.x, dy = event.angleDelta.y
             if (Math.abs(dx) < Math.abs(dy) * 1.5) { total = 0; return }
             total += dx
@@ -227,39 +229,90 @@ ApplicationWindow {
         case "libraries": return [librariesC, {}]
         case "genres": return [genresC, {}]
         case "new": return [newC, {}]
+        case "library": return [browseC, { title: p.view.Name, base: { parentId: p.view.Id, types: win.typesFor(p.view.CollectionType) }, genreScope: true, genreTypes: win.typesFor(p.view.CollectionType).filter(t => t !== "BoxSet"), typeSwitch: win.typesFor(p.view.CollectionType).length > 1 }]
+        case "genre": return [browseC, { title: p.name, base: { types: ["Movie", "Series"] }, lockedGenre: p.name, typeSwitch: true }]
+        case "person": return [personC, { personId: p.id }]
+        case "title": return [detailsC, { itemId: p.itemId }]
         case "search": return [searchC, { q: p.q || "" }]
         case "settings": return [settingsC, {}]
         default: return [homeC, {}]
         }
     }
-    function go(r, p) {
-        var c = component(r, p || {})
-        route = r
-        stack.clear(StackView.Immediate)
-        stack.push(c[0], c[1], StackView.Immediate)
+    // ---- history: every page you open is kept, so Back and Forward walk through them like a browser ----
+    // A page you come Back to is the live one (its scroll place and loaded titles are as they were). A page you went Back from is
+    // remembered by what it was (forward) and is built again when you go Forward.
+    property var forward: []
+    readonly property bool canBack: player.active || stack.depth > 1
+    readonly property bool canForward: !player.active && forward.length > 0
+    readonly property bool atHome: stack.currentItem !== null && !!stack.currentItem.navSpec && stack.currentItem.navSpec.r === "home"
+    function sameSpec(a, b) { return !!a && !!b && a.r === b.r && JSON.stringify(a.p) === JSON.stringify(b.p) }
+    function show(r, p, fresh, route0) {
+        var c = component(r, p)
+        var inner = r === "library" || r === "genre" || r === "person" || r === "title"
+        var spec = { r: r, p: p, route: route0 !== undefined ? route0 : (inner ? win.route : r) }
+        route = spec.route
+        var props = c[1]
+        props.navSpec = spec
+        if (fresh) { stack.clear(StackView.Immediate); stack.push(c[0], props, StackView.Immediate) }
+        else stack.push(c[0], props)
+    }
+    /// Starts the history over (signing in, the first page).
+    function go(r, p) { forward = []; show(r, p || {}, true) }
+    /// Opens a page after the current one. Asking for the page you are already on does nothing but scroll it to the top.
+    function open(r, p) {
+        p = p || {}
+        var here = stack.currentItem
+        if (here && sameSpec(here.navSpec, { r: r, p: p })) { if (here.contentY !== undefined) here.contentY = 0; return }
+        forward = []
+        show(r, p, false)
+    }
+    function back() {
+        if (player.active) { player.leave(); return }
+        if (stack.depth <= 1) return
+        var gone = stack.currentItem.navSpec
+        stack.pop()
+        if (gone) forward = forward.concat([gone])
+        if (stack.currentItem && stack.currentItem.navSpec) route = stack.currentItem.navSpec.route
+    }
+    function reloadHere() {
+        var here = stack.currentItem
+        if (!here || !here.navSpec) return
+        var c = component(here.navSpec.r, here.navSpec.p), props = c[1]
+        props.navSpec = here.navSpec
+        stack.replace(null, c[0], props, StackView.Immediate)
+    }
+    function goForward() {
+        if (!canForward) return
+        var spec = forward[forward.length - 1]
+        var rest = forward.slice(0, -1)
+        show(spec.r, spec.p, false, spec.route)
+        forward = rest
     }
     function searchFor(text) {
-        if (route === "search" && stack.currentItem) { stack.currentItem.q = text; return }
-        go("search", { q: text })
+        if (route === "search" && stack.currentItem) { stack.currentItem.q = text; if (stack.currentItem.navSpec) stack.currentItem.navSpec.p.q = text; return }
+        open("search", { q: text })
     }
-    function signOut() { Api.save(null); Flags.clear(); signedIn = false; stack.clear(StackView.Immediate) }
+    function signOut() { Api.save(null); Flags.clear(); signedIn = false; forward = []; stack.clear(StackView.Immediate) }
 
     Connections {
         target: Nav
-        function onOpenTitle(item) { stack.push(detailsC, { itemId: Api.openTarget(item) }) }
+        function onOpenTitle(item) { win.open("title", { itemId: Api.openTarget(item) }) }
         function onPlay(item, options) { player.start(item, options) }
         function onBack() { win.back() }
+        function onForward() { win.goForward() }
+        function onReload() { win.reloadHere() }
         function onNavigate(r, p) {
             if (r === "signout") { win.signOut(); return }
-            if (r === "library") { stack.push(browseC, { title: p.view.Name, base: { parentId: p.view.Id, types: win.typesFor(p.view.CollectionType) }, genreScope: true, genreTypes: win.typesFor(p.view.CollectionType).filter(t => t !== "BoxSet"), typeSwitch: win.typesFor(p.view.CollectionType).length > 1 }); return }
-            if (r === "genre") { stack.push(browseC, { title: p.name, base: { types: ["Movie", "Series"] }, lockedGenre: p.name, typeSwitch: true }); return }
-            if (r === "person") { stack.push(personC, { personId: p.id }); return }
-            win.go(r, p)
+            win.open(r, p)
         }
     }
-    function back() { if (player.active) player.leave(); else if (stack.depth > 1) stack.pop() }
 
-    Shortcut { sequences: ["Alt+Left", "Back"]; onActivated: win.back() }
+    Shortcut { sequences: ["Alt+Left", "Back", "Ctrl+["]; onActivated: win.back() }
+    Shortcut { sequences: ["Alt+Right", "Forward", "Ctrl+]"]; enabled: win.canForward; onActivated: win.goForward() }
+    Shortcut { sequences: ["Alt+Home", "Ctrl+Shift+H"]; enabled: win.signedIn && !player.active; onActivated: win.open("home", {}) }
+    // the side buttons of a mouse
+    TapHandler { acceptedButtons: Qt.BackButton; acceptedDevices: PointerDevice.Mouse; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: win.back() }
+    TapHandler { acceptedButtons: Qt.ForwardButton; acceptedDevices: PointerDevice.Mouse; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: win.goForward() }
     Shortcut { sequence: "Escape"; enabled: !player.active; onActivated: win.back() }
     readonly property var zoomSteps: [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
     function nearestStep(v) { return zoomSteps.reduce((b, x) => Math.abs(x - v) < Math.abs(b - v) ? x : b, 1) }

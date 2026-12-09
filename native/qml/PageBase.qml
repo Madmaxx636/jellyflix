@@ -7,6 +7,7 @@ Flickable {
     id: page
     property bool framed: true            // a page with side padding; the home page lays itself out
     property string pageTitle: ""
+    property var navSpec: null            // what this page is, so history can build it again (set by Main.qml)
     default property alias content: col.data
     readonly property real side: framed ? Math.max(14, width * 0.04) : 0
     property real vh: height

@@ -147,7 +147,7 @@ PageBase {
             Column {
                 visible: home.error !== ""; x: home.width * 0.04; width: Math.min(640, home.width * 0.9); spacing: 10; topPadding: 20
                 Text { width: parent.width; wrapMode: Text.Wrap; color: "#ff6b6b"; font.pixelSize: 17; text: "Couldn't load your library: " + home.error }
-                Btn { text: "Try again"; onClicked: Nav.navigate("home", {}) }
+                Btn { text: "Try again"; onClicked: Nav.reload() }
             }
             Item { width: 1; height: 60 }
         }

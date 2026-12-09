@@ -11,4 +11,6 @@ QtObject {
     signal play(var item, var options)
     signal navigate(string route, var params)
     signal back()
+    signal forward()
+    signal reload()    // build the page you are on again
 }

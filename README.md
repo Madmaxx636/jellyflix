@@ -63,7 +63,8 @@ each look is modelled on.
 - If the server lists its users, the sign-in screen shows them as a "Who's watching?" picker.
 
 **Everyday behaviour**
-- Back returns to where you were, with a grid's loaded titles and scroll position intact. Pages show placeholders while
+- Back and Forward (buttons in the top bar, Alt+Left / Alt+Right, or a mouse's side buttons) walk through every page you opened; Home
+  (Alt+Home) goes to the start. Back returns to where you were, with a grid's loaded titles and scroll position intact. Pages show placeholders while
   loading and a "Try again" message when something fails. If the server ends your session you are signed out with the
   reason shown.
 - Everything can be reached from the keyboard (a "Skip to content" link, visible focus, Esc closes menus).

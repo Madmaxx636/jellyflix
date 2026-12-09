@@ -249,8 +249,31 @@ Item {
         until("settings: the page opens with its sections", () => page("settings") !== null, function () {
             check("settings: the options are there", page("settings").sections.length === 5 && page("settings").sections.reduce((n, s) => n + s.rows.length, 0) > 30, page("settings").sections.reduce((n, s) => n + s.rows.length, 0) + " options")
             Settings.rowSeasonal = true
-            Nav.navigate("home", {})
-            signOut()
+            history()
+        })
+    }
+    function history() {
+        var depth = app.stackView.depth
+        check("history: Back is possible and Forward is not yet", app.canBack && !app.canForward, "depth " + depth)
+        Nav.back()
+        until("history: Back leaves the page", () => page("settings") === null && app.stackView.depth === depth - 1, function () {
+            check("history: Forward is now possible", app.canForward)
+            check("history: the top bar highlights the page you are back on", app.route === app.stackView.currentItem.navSpec.route, app.route)
+            Nav.forward()
+            until("history: Forward brings the page back", () => page("settings") !== null && app.stackView.depth === depth, function () {
+                check("history: nothing is left to go forward to", !app.canForward)
+                Nav.back()
+                Nav.navigate("movies", {})   // a new page ends the forward list
+                until("history: a new page clears Forward", () => page("browse") !== null && !app.canForward && app.stackView.depth === depth, function () {
+                    Nav.navigate("movies", {})
+                    check("history: asking for the page you are on adds nothing", app.stackView.depth === depth)
+                    Nav.navigate("home", {})
+                    until("history: Home opens", () => page("home") !== null && app.atHome, function () {
+                        check("history: Home is one step on", app.stackView.depth === depth + 1)
+                        signOut()
+                    })
+                })
+            })
         })
     }
     function signOut() {

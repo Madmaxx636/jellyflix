@@ -9,6 +9,11 @@ Rectangle {
     property string route: "home"
     property bool scrolled: false
     signal search(string text)
+    signal goBack()
+    signal goForward()
+    property bool canBack: false
+    property bool canForward: false
+    property bool atHome: true
     property string query: ""
     property bool searchOpen: false
     readonly property bool narrow: width < 1180
@@ -25,9 +30,33 @@ Rectangle {
 
     function linkLabel(l) { return Theme.hbo || Theme.disney ? l[1].toUpperCase() : l[1] }
 
+    // back, forward and home (a narrow window keeps only Back, and only when there is somewhere to go back to)
+    readonly property real pad: bar.tiny ? 12 : Math.max(12, bar.width * 0.04)
+    component HistBtn: Item {
+        id: hb
+        property string glyph
+        property bool live: true
+        property string tip
+        signal clicked()
+        width: 32; height: 32
+        opacity: live ? 1 : 0.35
+        Rectangle { anchors.fill: parent; radius: 16; color: hbHover.hovered && hb.live ? Qt.rgba(1, 1, 1, 0.16) : "transparent" }
+        Icon { anchors.centerIn: parent; name: hb.glyph; size: 20 }
+        HoverHandler { id: hbHover; cursorShape: hb.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        TapHandler { enabled: hb.live; onTapped: hb.clicked() }
+        ToolTip.text: hb.tip; ToolTip.visible: hbHover.hovered && hb.live; ToolTip.delay: 600
+    }
+    Row {
+        id: hist
+        x: bar.pad; anchors.verticalCenter: parent.verticalCenter; spacing: 2
+        HistBtn { glyph: "left"; live: bar.canBack; tip: "Back (Alt+Left)"; visible: !bar.tiny || bar.canBack; onClicked: bar.goBack() }
+        HistBtn { glyph: "right"; live: bar.canForward; tip: "Forward (Alt+Right)"; visible: !bar.tiny; onClicked: bar.goForward() }
+        HistBtn { glyph: "home"; live: !bar.atHome; tip: "Home (Alt+Home)"; visible: !bar.tiny; onClicked: Nav.navigate("home", {}) }
+    }
+
     Text {
         id: logo
-        x: parent.width * 0.04 > 12 ? (bar.tiny ? 12 : parent.width * 0.04) : 12
+        x: bar.pad + hist.width + (hist.width > 0 ? 12 : 0)
         anchors.verticalCenter: parent.verticalCenter
         text: Theme.look.logo
         color: Theme.disney ? "white" : Theme.accent
