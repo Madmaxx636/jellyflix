@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.10 (2026-12-09)
+
+### Fixed
+- A collection's page showed only its heading and none of the titles inside. It now lists the movies and shows in the
+  collection as cards (oldest first), or says the collection is empty.
+
 ## 1.0.9 (2026-11-27)
 
 ### Fixed
