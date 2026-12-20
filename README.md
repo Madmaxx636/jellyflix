@@ -46,9 +46,8 @@ each look is modelled on.
   credits marked, Skip Intro (a button, or automatic), a "Next episode" card with a countdown and autoplay, and resume
   from where you stopped. Progress is reported back to Jellyfin so Continue Watching stays right.
 - Keys: Space or K play/pause, ←/→ or J/L ±10 s, ↑/↓ volume, M mute, F full screen, C subtitles on/off, N next episode,
-  Esc closes a menu, leaves full screen, then goes back. On the seek bar itself ←/→ move 5 s, Page Up / Page Down a
-  minute, Home / End jump to the ends.
-- A short network or decoding hiccup is retried before you're told; a refused or failing stream says so. Media keys
+  Page Up / Page Down ±1 minute, Home back to the start, Esc closes a menu, leaves full screen, then goes back.
+- A refused or failing stream says so, with a Back button. Media keys
   and the system's "now playing" show and control the title. On Windows, and on Linux desktops with a screen saver service
   (KDE Plasma, GNOME and most others), the screen stays on while a video plays (the display, screen saver and lock screen
   wait) and is let go when you pause or leave.

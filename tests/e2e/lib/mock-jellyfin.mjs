@@ -122,6 +122,7 @@ if (process.env.MOCK_HOLIDAYS === '1') {
 const all = new Map([...movies, ...series, ...boxsets, ...views, ...episodes, ...people].map(x => [x.Id, x]))
 const get = id => all.get(id) ?? (id.startsWith('x-') ? { Id: id, Name: 'Extra', Type: 'Video', ord: hash(id) % 500 } : undefined)
 const ud = new Map() // id -> { IsFavorite, Played } overrides made through the API
+let logouts = 0 // how many times a client said it was signing out
 const stops = new Map() // item id -> last position (ticks) the player reported when it stopped
 const failing = new Map() // path fragment -> status: requests whose path contains the fragment fail with that status (see /__fail)
 
@@ -283,7 +284,7 @@ const handler = async (req, res) => {
   // /__fail?match=Genres&status=500 makes every signed-in request whose path contains "Genres" fail with 500 (match= alone
   // means every one, which is how a revoked token looks); /__fail?match=Genres without a status lifts it again.
   if (p === '/__fail') { const frag = q.get('match') ?? ''; if (q.has('status')) failing.set(frag, Number(q.get('status'))); else failing.delete(frag); return text(res, 200, 'ok') }
-  if (p === '/__state') return json(res, { ...(ud.get(q.get('id')) ?? {}), stoppedAt: stops.get(q.get('id')) })
+  if (p === '/__state') return json(res, { ...(ud.get(q.get('id')) ?? {}), stoppedAt: stops.get(q.get('id')), logouts })
   if (p === '/System/Info/Public') return json(res, { ServerName: 'Mock', Version: MODE === 'modern' ? '12.0.0' : '10.10.0', ProductName: 'Jellyfin Server', Id: 'mockserver' })
   if (p === '/Users/Public') return json(res, [{ Name: 'demo', Id: 'u1' }, { Name: 'guest', Id: 'u2' }])
   if (p === '/Users/u1/Images/Primary') { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="#000"/><circle cx="48" cy="48" r="30" fill="#e8a317"/><rect x="92" width="4" height="96" fill="#fff"/><rect y="92" width="96" height="4" fill="#fff"/></svg>') } // a square picture with a white edge, like a real one can be
@@ -394,6 +395,7 @@ const handler = async (req, res) => {
   if ((m = p.match(/^\/Users\/u1\/FavoriteItems\/([^/]+)$/)) && oldStyle) return setFlag(m[1], 'IsFavorite', req.method === 'POST')
   if ((m = p.match(/^\/UserPlayedItems\/([^/]+)$/)) && newStyle) return setFlag(m[1], 'Played', req.method === 'POST')
   if ((m = p.match(/^\/Users\/u1\/PlayedItems\/([^/]+)$/)) && oldStyle) return setFlag(m[1], 'Played', req.method === 'POST')
+  if (p === '/Sessions/Logout' && req.method === 'POST') { logouts++; res.writeHead(204); return res.end() }
   if (p === '/Sessions/Playing/Stopped') {
     try { const b = JSON.parse((await readBody(req)) || '{}'); if (b.ItemId) stops.set(b.ItemId, b.PositionTicks) } catch { /* ignore */ }
     res.writeHead(204); return res.end()

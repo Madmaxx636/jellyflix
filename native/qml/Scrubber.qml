@@ -33,8 +33,11 @@ Item {
     MouseArea {
         id: area
         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+        // while the bar is dragged the picture follows to the nearest key frame (an exact seek per mouse move is slow on big files);
+        // letting go lands on the exact spot
         onPressed: mouse => { scrub.player.video.seek(scrub.at(mouse.x)); scrub.player.wake() }
-        onPositionChanged: mouse => { scrub.hoverX = mouse.x; if (pressed) scrub.player.video.seek(scrub.at(mouse.x)) }
+        onPositionChanged: mouse => { scrub.hoverX = mouse.x; if (pressed) scrub.player.video.seekQuick(scrub.at(mouse.x)) }
+        onReleased: mouse => scrub.player.video.seek(scrub.at(mouse.x))
     }
     // the time (and picture) above the pointer
     Item {

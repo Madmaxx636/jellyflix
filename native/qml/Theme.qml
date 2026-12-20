@@ -105,7 +105,11 @@ QtObject {
     function continueTitle(user) { return netflix ? "Continue Watching for " + user : hulu ? "Keep Watching" : "Continue Watching" }
     function recentlyAdded(kind) { return kind === "movies" ? (netflix ? "Recently Added Movies" : hulu || hbo ? "Just Added Movies" : "New Movies") : (netflix ? "Recently Added Shows" : hulu ? "Just Added TV" : hbo ? "Just Added Series" : "New Series") }
     function becauseYouWatched(t) { return netflix ? "Because you watched " + t : disney ? "More Like " + t : "Because You Watched " + t }
-    function episodeLine(s, e, name) { return netflix ? "S" + s + ":E" + e + " " + name : disney ? "S" + s + " · E" + e + ": " + name : "S" + s + " E" + e + " · " + name }
+    function episodeLine(s, e, name) {
+        if (e === undefined || e === null) return name || ""   // an episode with no number (a special, an extra) is just its name
+        if (s === undefined || s === null) s = 0
+        return netflix ? "S" + s + ":E" + e + " " + name : disney ? "S" + s + " · E" + e + ": " + name : "S" + s + " E" + e + (name ? " · " + name : "")
+    }
     function nextCard(n) { return netflix ? (n === null ? "Next episode" : "Next episode in " + n) : (n === null ? "Up next" : "Up next in " + n) }
     function hue(name) { var h = 7; for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0; return h % 360 }
 }

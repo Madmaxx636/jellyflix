@@ -43,15 +43,21 @@ FocusScope {
     focus: active
 
     // ---- starting and stopping ----
+    // Answers from the server arrive later. One that belongs to a title you have since left (or replaced with the next episode)
+    // must not load a video, so every start has a number and leave() moves it on.
+    property int attempt: 0
     function start(it, options) {
         options = options || {}
+        var mine = ++attempt
         item = it; plan = null; failure = ""; episodes = []; segments = []; skipped = ({}); nextDismissed = false; ended = false; pausedAWhile = false; countdown = -1; menu = ""
         active = true; shown = true; wake(); forceActiveFocus()
         Api.item(it.Id, function (full) {
+            if (mine !== attempt) return
             if (full) item = full
-            if (item.Type === "Episode" && item.SeriesId) Api.episodes(item.SeriesId, e => episodes = e)
-            Api.segments(it.Id, s => segments = s)
+            if (item.Type === "Episode" && item.SeriesId) Api.episodes(item.SeriesId, e => { if (mine === attempt) episodes = e })
+            Api.segments(it.Id, s => { if (mine === attempt) segments = s })
             Api.playback(it.Id, function (p) {
+                if (mine !== attempt) return
                 if (p.error) { failure = p.error; return }
                 plan = p
                 var resume = item.UserData && item.UserData.PlaybackPositionTicks ? item.UserData.PlaybackPositionTicks / 1e7 : 0
@@ -65,7 +71,8 @@ FocusScope {
         })
     }
     function leave() {
-        if (plan) Api.report("Stopped", item.Id, plan, video.position, video.paused)
+        attempt++
+        if (plan) Api.report("Stopped", item.Id, plan, video.position, video.paused, () => Nav.progressed())
         video.stop(); plan = null; active = false; menu = ""
         if (window.visibility === Window.FullScreen) window.visibility = Window.Windowed
         if (Settings.rememberVolume) Backend.setSetting("volume", video.volume)
@@ -198,6 +205,9 @@ FocusScope {
         case Qt.Key_Space: case Qt.Key_K: if (!event.isAutoRepeat) player.toggle(); break
         case Qt.Key_Right: case Qt.Key_L: bump(10); break
         case Qt.Key_Left: case Qt.Key_J: bump(-10); break
+        case Qt.Key_PageDown: bump(60); break
+        case Qt.Key_PageUp: bump(-60); break
+        case Qt.Key_Home: video.seek(0); wake(); break
         case Qt.Key_Up: video.volume = Math.min(130, video.volume + 5); break
         case Qt.Key_Down: video.volume = Math.max(0, video.volume - 5); break
         case Qt.Key_M: video.muted = !video.muted; break
@@ -286,7 +296,7 @@ FocusScope {
                 Image { anchors.fill: parent; source: player.nextEp ? Api.still(player.nextEp, 320) : ""; fillMode: Image.PreserveAspectCrop; asynchronous: true } }
             Column { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 132 - 20; spacing: 2
                 Text { text: Theme.nextCard(player.countdown >= 0 ? player.countdown : null); color: Theme.muted; font.pixelSize: 13 }
-                Text { width: parent.width; text: player.nextEp ? "S" + player.nextEp.ParentIndexNumber + ":E" + player.nextEp.IndexNumber + " " + player.nextEp.Name : ""; color: "white"; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight } }
+                Text { width: parent.width; text: player.nextEp ? Theme.episodeLine(player.nextEp.ParentIndexNumber, player.nextEp.IndexNumber, player.nextEp.Name) : ""; color: "white"; font.pixelSize: 14; font.bold: true; elide: Text.ElideRight } }
         }
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: player.playNext() }
         Item { width: 28; height: 28; anchors.top: parent.top; anchors.right: parent.right; Icon { anchors.centerIn: parent; name: "x"; size: 16 }

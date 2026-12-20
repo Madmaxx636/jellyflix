@@ -1,5 +1,6 @@
 import QtQuick
 import Jellyflix
+import "Util.js" as Util
 import "Seasonal.js" as Seasonal
 
 /// Drives the app against a made-up server and reports PASS or FAIL for each thing, then quits. Only runs when the test rig asks.
@@ -130,6 +131,10 @@ Item {
                     check("holiday: it finds the Twilight Zone Christmas episode", h.holiday.items.some(i => i.Type === "Episode" && i.Name === "The Night of the Meek"), h.holiday.items.filter(i => i.Type === "Episode").map(i => i.Name).join(", "))
                     check("holiday: the banner shows them, labelled", h.heroItems.length > 0 && h.heroItems.every(i => h.heroLabels[i.Id] !== undefined), h.heroItems.map(i => i.Name).join(", "))
                 }, 30000)
+                Nav.openTitle({ Id: "no-such-title", Type: "Movie" })
+                until("details: a title that can't be loaded says so", () => page("details") && page("details").error !== "", function () {
+                check("details: the failure has a message to show", page("details").error.indexOf("Couldn't load") === 0, page("details").error)
+                Nav.back()
                 Api.items({ types: ["BoxSet"], limit: 1, lean: true }, function (r) {
                     var box = r.items[0]
                     check("collection: the server has one to open", !!box)
@@ -142,6 +147,7 @@ Item {
                         details(h.movies[0])
                     })
                 })
+                })
             })
             })
         })
@@ -151,7 +157,13 @@ Item {
             var d = page("details")
             check("details: it shows the title", d.data.Name === movie.Name, d.data.Name)
             check("details: it has tabs in a look that has them, and a play button", d.playTarget !== null, Theme.lookId)
-            play(d.data)
+            // opening the player and leaving at once must not leave a video loading behind the page
+            Nav.play(d.data, {})
+            app.playerPage.leave()
+            later(1500, function () {
+                check("player: leaving before the server has answered starts nothing", !app.playerPage.active && app.playerPage.plan === null && app.videoItem.duration === 0, "duration " + app.videoItem.duration)
+                play(d.data)
+            })
         })
     }
     function play(movie) {
@@ -177,7 +189,11 @@ Item {
                         var onErrorScreen = MediaSession.keepAwake
                         app.playerPage.failure = ""
                         check("screen: it is let go of on the end card and on the error screen, and kept on when they go", !onEndCard && !onErrorScreen && MediaSession.keepAwake)
+                        var reported = false
+                        var mark = function () { reported = true; Nav.progressed.disconnect(mark) }
+                        Nav.progressed.connect(mark)
                         app.playerPage.leave()
+                        until("player: what was watched is reported, so lists can refresh", () => reported, function () { check("player: the pages are told when progress was reported", reported) }, 5000)
                         check("player: leaving closes it", !app.playerPage.active)
                         check("screen: it is let go of when the player closes", !MediaSession.keepAwake)
                         browse()
@@ -191,6 +207,9 @@ Item {
         until("browse: Movies lists titles", () => page("browse") && page("browse").items.length > 0, function () {
             var b = page("browse")
             check("browse: it has a count and the first page", b.total > 0 && b.items.length > 0, b.items.length + " of " + b.total)
+            b.sort = "added"; b.reload(); b.sort = "released"; b.reload()   // changing the sort while a list is still loading must not strand it
+            until("browse: changing the sort twice quickly still ends with the list", () => b.items.length > 0 && !b.loading, function () {
+            check("browse: the list is back after quick changes", b.total > 0 && b.items.length > 0, b.items.length + " of " + b.total)
             Nav.navigate("genres", {})
             until("genres: the genres load", () => page("genres") && page("genres").names.length > 0, function () {
                 Nav.navigate("libraries", {})
@@ -198,6 +217,7 @@ Item {
                     Nav.navigate("new", {})
                     until("new: New & Popular has rows", () => page("new") && page("new").added.length > 0, search)
                 })
+            })
             })
         })
     }
@@ -241,6 +261,13 @@ Item {
         Settings.touchMode = "auto"; Settings.touched = false
         var mouseOk = !Nav.touch
         Settings.touched = true
+        var a6 = Util.addressCandidates("[::1]:8096"), a4 = Util.addressCandidates("jelly.example.com"), a8 = Util.addressCandidates("http://192.168.1.10:8096/web/index.html")
+        check("login: server addresses are understood (IPv6 in brackets, a bare name, a pasted web address)", a6[0] === "http://[::1]:8096" && a4[0] === "https://jelly.example.com" && a8.length === 1 && a8[0] === "http://192.168.1.10:8096", a6[0] + " | " + a4[0] + " | " + a8.join(","))
+        var junk = ({ scale: 99, speed: "fast", subSize: "tiny", hoverControls: "narrow", controlsHide: 5 })
+        Backend.setSetting("settings", JSON.stringify(junk)); var keepScale = Settings.scale, keepSize = Settings.subSize, keepHide = Settings.controlsHide
+        Settings.load()
+        check("settings: a saved value this version can't use is ignored, the others are kept", Settings.scale === keepScale && Settings.subSize === keepSize && Settings.speed === 1 && Settings.controlsHide === 5, "scale " + Settings.scale + ", subSize " + Settings.subSize + ", speed " + Settings.speed)
+        Settings.reset()
         var touchOk = Nav.touch
         Settings.touchMode = "on"
         check("touch: Auto follows what was used last, On and Off are fixed", offOk && mouseOk && touchOk && Nav.touch)
@@ -280,7 +307,13 @@ Item {
         until("updates: the whole update path ran", () => updatesDone, function () { signOutNow() }, 40000)
     }
     function signOutNow() {
+        var server = Api.session ? Api.session.server : ""
         Nav.navigate("signout", {})
-        until("account: signing out shows the sign-in page again", () => !app.signedIn && app.loginPage.visible, finish)
+        until("account: signing out shows the sign-in page again", () => !app.signedIn && app.loginPage.visible, function () {
+            Backend.request("GET", server + "/__state?id=none", "", "", function (r) {
+                check("account: signing out tells the server", r.ok && r.data.logouts === 1, JSON.stringify(r.data))
+                finish()
+            })
+        })
     }
 }

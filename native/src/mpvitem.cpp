@@ -156,6 +156,10 @@ void MpvItem::seek(double seconds, bool relative) {
     command({"seek", QString::number(seconds, 'f', 2), relative ? "relative" : "absolute", "exact"});
 }
 
+void MpvItem::seekQuick(double seconds) {
+    command({"seek", QString::number(seconds, 'f', 2), "absolute+keyframes"});
+}
+
 void MpvItem::setPaused(bool value) {
     int flag = value;
     mpv_set_property_async(m_mpv, 0, "pause", MPV_FORMAT_FLAG, &flag);

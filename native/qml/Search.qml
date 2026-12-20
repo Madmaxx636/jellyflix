@@ -27,7 +27,7 @@ PageBase {
     Timer { id: wait; interval: 250; onTriggered: page.run() }
     function run() {
         var mine = ++serial, term = page.term
-        if (term === "") { movies = []; shows = []; people = []; settled = false; return }
+        if (term === "") { movies = []; shows = []; people = []; settled = false; searching = false; return }
         searching = true; settled = false
         var want = function (k) { return kind === "all" || kind === k }
         var left = 0, out = { movies: [], shows: [], people: [] }

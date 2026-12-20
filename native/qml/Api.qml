@@ -17,6 +17,11 @@ QtObject {
         var s = Backend.setting("session", "")
         if (s) { try { session = JSON.parse(s) } catch (e) { session = null } }
     }
+    /// Tells the server this sign-in is over (so it doesn't keep a live session and a device entry for it), then forgets it here.
+    function signOut() {
+        if (session) call("POST", "/Sessions/Logout", null, function () {})
+        save(null)
+    }
     function save(s) {
         session = s
         if (s) Backend.setSetting("session", JSON.stringify(s)); else Backend.removeSetting("session")
@@ -26,6 +31,9 @@ QtObject {
     function raw(method, url, body, token, cb) {
         Backend.request(method, url, body ? JSON.stringify(body) : "", token || "", function (r) {
             if (r.status === 401 && token && session) { save(null); signedOut("The server ended your session. Please sign in again.") }
+            // A 2xx that is not JSON is not Jellyfin talking (a proxy's error page, a captive portal). Callers read r.data, so treat it as a failure
+            // instead of letting them trip over it and leave a page loading for ever.
+            if (r.ok && r.data === undefined && r.text) { r.ok = false; r.error = "The server answered with something that isn't Jellyfin's data." }
             cb(r)
         })
     }
@@ -206,9 +214,9 @@ QtObject {
         })
     }
 
-    function report(kind, id, plan, seconds, paused) {
+    function report(kind, id, plan, seconds, paused, done) {
         call("POST", "/Sessions/Playing" + (kind === "Playing" ? "" : "/" + kind), {
             ItemId: id, MediaSourceId: plan.source.Id, PlaySessionId: plan.playSessionId, PositionTicks: Math.floor(seconds * 1e7), IsPaused: paused, PlayMethod: "DirectPlay"
-        }, function () {})
+        }, function () { if (done) done() })
     }
 }

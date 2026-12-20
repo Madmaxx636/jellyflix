@@ -46,10 +46,23 @@ QtObject {
         "seasonalStyle", "touchMode", "autoUpdate", "posterTitles", "rowContinue", "rowNextUp", "rowMyList", "rowSeasonal", "rowRecommended", "rowRecent", "rowTopRated", "genreRows", "hwdec"]
     readonly property var defaults: ({})
 
+    // A saved value that this version doesn't understand (a hand-edited file, or one from another version) is ignored, so a bad number or an
+    // unknown word can't leave the window unusable or hand the player an option it doesn't have.
+    readonly property var choices: ({
+        skipIntro: ["button", "auto", "off"], subtitleMode: ["off", "foreign", "always"], hoverControls: ["narrow", "always", "off"],
+        cardSize: ["small", "medium", "large"], touchMode: ["auto", "on", "off"], subSize: ["small", "medium", "large", "huge"],
+        subColor: ["white", "yellow", "cyan", "green"], subBackground: ["none", "shadow", "dark", "solid"], seasonalStyle: ["classics", "all"], hwdec: ["auto-safe", "auto", "no"]
+    })
+    readonly property var ranges: ({ scale: [0.5, 3], controlsScale: [0.5, 3], speed: [0.25, 4], controlsHide: [0, 60], genreRows: [0, 40] })
+    function sensible(k, v) {
+        if (choices[k]) return choices[k].indexOf(v) >= 0
+        if (ranges[k]) return isFinite(v) && v >= ranges[k][0] && v <= ranges[k][1]
+        return true
+    }
     function load() {
         var saved = {}
         try { saved = JSON.parse(Backend.setting("settings", "{}")) } catch (e) { saved = {} }
-        keys.forEach(function (k) { defaults[k] = s[k]; if (saved[k] !== undefined && typeof saved[k] === typeof s[k]) s[k] = saved[k] })
+        keys.forEach(function (k) { defaults[k] = s[k]; if (saved[k] !== undefined && typeof saved[k] === typeof s[k] && sensible(k, saved[k])) s[k] = saved[k] })
         Theme.cards = cardSize
         ready = true
     }

@@ -12,5 +12,6 @@ QtObject {
     signal navigate(string route, var params)
     signal back()
     signal forward()
+    signal progressed()   // what you watched has just been reported to the server: lists that show progress can ask again
     signal reload()    // build the page you are on again
 }

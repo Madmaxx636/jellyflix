@@ -24,7 +24,7 @@ FocusScope {
     z: lit ? 3 : 0
     activeFocusOnTab: true
     readonly property real rankSize: cw * 0.95
-    readonly property string label: item ? (item.Type === "Episode" ? item.SeriesName + " · S" + item.ParentIndexNumber + "E" + item.IndexNumber : item.Name) : ""
+    readonly property string label: item ? (item.Type === "Episode" ? (item.SeriesName || item.Name) + (item.ParentIndexNumber !== undefined && item.IndexNumber !== undefined ? " · S" + item.ParentIndexNumber + "E" + item.IndexNumber : "") : item.Name) : ""
     readonly property string meta: item ? [item.ProductionYear, item.OfficialRating, item.RunTimeTicks ? Math.round(item.RunTimeTicks / 600000000) + " min" : ""].filter(x => x).join(" · ") : ""
 
     Text {

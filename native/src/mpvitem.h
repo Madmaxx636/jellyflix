@@ -45,6 +45,7 @@ public:
     Q_INVOKABLE void load(const QString &url, double start);
     Q_INVOKABLE void stop();
     Q_INVOKABLE void seek(double seconds, bool relative = false);
+    Q_INVOKABLE void seekQuick(double seconds);   // to the nearest key frame: fast enough to follow a dragged seek bar
     Q_INVOKABLE void setAudioTrack(int id);
     Q_INVOKABLE void setSubtitleTrack(int id); // 0 turns subtitles off
     Q_INVOKABLE void setSpeed(double speed);

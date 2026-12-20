@@ -19,9 +19,9 @@ Item {
     visible: item !== null
     clip: Theme.hulu && !details
 
-    Timer {
+    Timer {   // (hero.visible is false while a page is covered by another or the player is showing, so a hidden banner doesn't keep loading pictures)
         interval: 8000; repeat: true
-        running: !details && Theme.look.hero === "carousel" && Settings.rotateHero && !Settings.reduceMotion && hero.slides.length > 1 && !hoverArea.hovered
+        running: hero.visible && !details && Theme.look.hero === "carousel" && Settings.rotateHero && !Settings.reduceMotion && hero.slides.length > 1 && !hoverArea.hovered
         onTriggered: hero.index = (hero.index + 1) % hero.slides.length
     }
 

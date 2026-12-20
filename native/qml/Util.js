@@ -5,7 +5,7 @@ function addressCandidates(input) {
     var raw = String(input).trim()
     if (!raw) return []
     var hasScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(raw)
-    var m = /^(?:([a-zA-Z][a-zA-Z0-9+.-]*):\/\/)?([^\/:?#]+)(?::(\d+))?([^?#]*)/.exec(raw)
+    var m = /^(?:([a-zA-Z][a-zA-Z0-9+.-]*):\/\/)?(\[[0-9a-fA-F:.]+\]|[^\/:?#]+)(?::(\d+))?([^?#]*)/.exec(raw)   // (an IPv6 address is written in brackets)
     if (!m) return []
     var scheme = (m[1] || "").toLowerCase()
     if (hasScheme && scheme !== "http" && scheme !== "https") return []

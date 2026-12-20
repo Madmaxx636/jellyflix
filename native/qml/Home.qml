@@ -71,6 +71,9 @@ PageBase {
         if (seasons.length) Seasonal.holidayPicks(Api, seasons, Settings.seasonalStyle, function (r) { holiday = r; Nav.holidayReport = r.report || ""; if (!heroTouched) pickHero() }, { get: k => Backend.setting(k, ""), set: (k, v) => Backend.setSetting(k, v) })
     }
     property bool heroTouched: false
+    // after something was watched, Continue Watching and Next Up have changed
+    function refreshWatching() { Api.resume(r => resume = r); Api.nextUp(r => nextUp = r) }
+    Connections { target: Nav; function onProgressed() { home.refreshWatching() } }
 
     function rowDefs() {
         var rows = []

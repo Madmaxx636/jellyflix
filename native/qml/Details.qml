@@ -43,6 +43,17 @@ PageBase {
         return out
     }
 
+    // after watching: the resume point, the watched marks and which episode is next have changed
+    function refreshWatching() {
+        if (data === null) return
+        Api.item(itemId, function (it) {
+            if (!it) return
+            data = it
+            if (it.Type === "Series") Api.episodes(it.Id, e => { episodes = e })
+        })
+    }
+    Connections { target: Nav; function onProgressed() { page.refreshWatching() } }
+
     Component.onCompleted: {
         Api.item(itemId, function (it, r) {
             if (!it) { error = "Couldn't load this title (" + (r.status || r.error) + ")."; return }
@@ -54,7 +65,11 @@ PageBase {
         })
     }
 
-    Text { visible: page.error !== ""; x: 40; y: Theme.navH + 40; text: page.error; color: "#ff6b6b"; font.pixelSize: 17 }
+    Column {
+        visible: page.error !== ""; x: 40; y: Theme.navH + 40; width: Math.min(640, page.width - 80); spacing: 12
+        Text { width: parent.width; wrapMode: Text.Wrap; text: page.error; color: "#ff6b6b"; font.pixelSize: 17 }
+        Btn { text: "Try again"; onClicked: Nav.reload() }
+    }
 
     Column {
         width: page.width

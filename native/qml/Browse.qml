@@ -44,7 +44,7 @@ PageBase {
         if (base.personId) q.personId = base.personId
         return q
     }
-    function reload() { serial++; items = []; total = -1; error = ""; more() }
+    function reload() { serial++; loading = false; items = []; total = -1; error = ""; more() }   // (an answer still on its way is for the old list and is ignored)
     function more() {
         if (loading) return
         if (total >= 0 && items.length >= total) return

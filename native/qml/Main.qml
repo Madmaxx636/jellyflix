@@ -292,7 +292,7 @@ ApplicationWindow {
         if (route === "search" && stack.currentItem) { stack.currentItem.q = text; if (stack.currentItem.navSpec) stack.currentItem.navSpec.p.q = text; return }
         open("search", { q: text })
     }
-    function signOut() { Api.save(null); Flags.clear(); signedIn = false; forward = []; stack.clear(StackView.Immediate) }
+    function signOut() { Api.signOut(); Flags.clear(); signedIn = false; forward = []; stack.clear(StackView.Immediate) }
 
     Connections {
         target: Nav

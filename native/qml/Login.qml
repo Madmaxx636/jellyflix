@@ -28,6 +28,7 @@ Flickable {
             if (r.cert) { certs.cert = r.cert; certs.open(); return }
             if (r.error) { error = r.error; return }
             Api.save(r.session)
+            password.text = ""   // not kept around for the next time this page shows (switching profile, being signed out)
             page.signedIn()
         })
     }
