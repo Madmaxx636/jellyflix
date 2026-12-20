@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.0.13 (2026-12-20)
+
+### Fixed
+- Opening a title and leaving the player again before the server had answered still started the video, which then played
+  (with sound) behind the page. A late answer for a title you have left is now ignored.
+- Changing the sort or the genre of a list while it was still loading could leave it empty for good. The list now restarts.
+- After you watched something, Home (Continue Watching, Next Up) and the title's page (the resume point, the watched marks and
+  which episode is next) kept showing what they showed before. They now ask the server again once your progress is reported.
+- Signing out now tells the server, so it doesn't keep the session and a "Jellyflix" device entry alive.
+- An answer that isn't Jellyfin's data (a proxy's error page with a 200 status) is now treated as a failed request, so the page
+  says "Try again" instead of loading for ever.
+- A banner on a page that is covered by another one, or while a video plays, no longer keeps rotating and loading pictures.
+- Clearing the search box while a search was running left the page believing it was still searching.
+- Dragging the seek bar made an exact seek on every mouse move, which is slow on big files. The picture now follows to the
+  nearest key frame while you drag and lands on the exact spot when you let go.
+- An episode with no number (a special, an extra) showed "SundefinedEundefined" on its card and in the next-episode box. It now
+  shows just its name.
+- A server written as an IPv6 address in brackets (for example `[::1]:8096`) can be signed in to.
+- A saved setting this version can't use (a hand-edited file, or one written by another version) is now ignored instead of
+  making the window unusable (a zoom of 99) or giving the player an option it doesn't have.
+
+- A title page that couldn't be loaded (the server hiccuped, the title was removed) showed an error with no way out but Back.
+  It now has a "Try again" button.
+- The password you typed stayed in the sign-in box after signing in, and was still there (as dots) when the page came back
+  after "Switch profile" or being signed out. It is cleared once the sign-in works.
+
+### Added
+- Player keys: Page Up and Page Down jump a minute back and forward, Home goes back to the start.
+
+### Changed
+- README: removed two player claims that are true of the old app only (seek-bar keys, automatic retry after a hiccup).
+
 ## 1.0.12 (2026-12-20)
 
 ### Fixed
