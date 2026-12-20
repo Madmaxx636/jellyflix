@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.12 (2026-12-20)
+
+### Fixed
+- Servers older than Jellyfin 10.7 could not be signed in to: they only read the older `X-Emby-Authorization` header, which
+  the app no longer sent. It now sends both spellings (a current server reads the standard one and ignores the other).
+- The drop-down lists (sort, season, settings) re-measured themselves in a loop every time they opened, which wasted work and
+  filled the log with thousands of warnings. Their width is now worked out once from the labels.
+- A warning from the title banner when a title had no tagline.
+
+### Changed
+- README: the install, update and Android sections now describe the 1.0 app (the setup program, the Linux packages, in-app
+  updates, no `.apk` in 1.0 releases yet); the native README no longer lists features that exist as missing.
+- The self-test can run against each kind of server (`SELFTEST_MODE`) and keep the app's whole log (`SELFTEST_FULL`), which is
+  how the two fixes above were found.
+
 ## 1.0.11 (2026-12-09)
 
 ### Added
