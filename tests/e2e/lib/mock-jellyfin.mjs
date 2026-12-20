@@ -382,7 +382,7 @@ const handler = async (req, res) => {
     // Like a real server: told what the player can decode, it answers with the file to play as it is or a stream address.
     const b = JSON.parse((await readBody(req)) || '{}')
     const source = { Id: 'ms1', ETag: 'etag1', Container: 'mp4', RunTimeTicks: 12 * SEC, MediaStreams: STREAMS, DefaultAudioStreamIndex: 1 }
-    if ((MODE === 'directplay' || MODE === 'brokendirect') && b.EnableDirectPlay !== false) return json(res, { PlaySessionId: 'ps1', MediaSources: [{ ...source, SupportsDirectPlay: true, SupportsDirectStream: true, SupportsTranscoding: true }] })
+    if ((MODE === 'directplay' || MODE === 'brokendirect' || process.env.MOCK_DIRECT === '1') && b.EnableDirectPlay !== false) return json(res, { PlaySessionId: 'ps1', MediaSources: [{ ...source, SupportsDirectPlay: true, SupportsDirectStream: true, SupportsTranscoding: true }] })
     if (MODE === 'legacy' || MODE === 'oldroutes') return json(res, { PlaySessionId: 'ps1', MediaSources: [source] }) // older servers give no stream address
     const tq = new URLSearchParams({ MediaSourceId: 'ms1', PlaySessionId: 'ps1', VideoCodec: 'h264', AudioCodec: 'aac', SegmentContainer: 'ts' })
     if (b.AudioStreamIndex != null) tq.set('AudioStreamIndex', String(b.AudioStreamIndex))

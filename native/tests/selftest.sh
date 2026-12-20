@@ -15,7 +15,7 @@ media="$(cd "$root" && node -e "import('./tests/e2e/lib/clip.mjs').then(m => con
 art="$home/art"; mkdir -p "$art"
 for kind in Primary Backdrop Thumb; do ffmpeg -loglevel error -y -f lavfi -i "color=c=0xe8a317:s=400x600" -frames:v 1 "$art/$kind.jpg"; done
 artdir="$art"; command -v cygpath >/dev/null 2>&1 && artdir="$(cygpath -m "$art")"
-PORT="$port" MOCK_JPEG="$artdir" MOCK_HOLIDAYS=1 MOCK_MODE=directplay MOCK_MEDIA="$media" node "$root/tests/e2e/lib/mock-jellyfin.mjs" >/dev/null 2>&1 &
+PORT="$port" MOCK_JPEG="$artdir" MOCK_HOLIDAYS=1 MOCK_MODE="${SELFTEST_MODE:-directplay}" MOCK_DIRECT=1 MOCK_MEDIA="$media" node "$root/tests/e2e/lib/mock-jellyfin.mjs" >/dev/null 2>&1 &
 mock=$!
 trap 'kill $mock 2>/dev/null; rm -rf "$home"' EXIT
 sleep 1.5
@@ -36,6 +36,6 @@ for _ in $(seq 1 120); do
 done
 if kill -0 "$runner" 2>/dev/null; then kill "$runner" 2>/dev/null; pkill -P "$runner" 2>/dev/null; echo "FAIL  the app did not finish in two minutes"; echo 124 >"$home/status"; fi
 wait "$runner" 2>/dev/null || true
-grep -E "^qml: (PASS|FAIL|=====)|Error|error" "$out" | sed 's/^qml: //' || true
+{ [ -n "${SELFTEST_FULL:-}" ] && cp "$out" "$SELFTEST_FULL"; grep -E "^qml: (PASS|FAIL|=====)|Error|error" "$out"; } | sed 's/^qml: //' || true
 if [ "$(cat "$home/status" 2>/dev/null || echo 1)" != "0" ]; then echo "--- the app's own output ---"; tail -n 25 "$out"; fi
 exit "$(cat "$home/status" 2>/dev/null || echo 1)"

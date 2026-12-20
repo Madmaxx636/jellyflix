@@ -14,6 +14,11 @@ Item {
     width: implicitWidth; height: implicitHeight
     readonly property string current: { var o = options.find(x => x.value === value); return o ? o.label : "" }
     activeFocusOnTab: true
+    TextMetrics { id: measure; font.pixelSize: 14; font.bold: true }
+    property real widest: 0
+    function remeasure() { var w = 0; for (var i = 0; i < options.length; i++) { measure.text = options[i].label; w = Math.max(w, measure.advanceWidth) } widest = w }
+    onOptionsChanged: remeasure()
+    Component.onCompleted: remeasure()
 
     Rectangle {
         anchors.fill: parent; radius: Theme.btnRadius; color: Theme.surface; border.width: sel.activeFocus || pop.opened ? 2 : 1
@@ -29,7 +34,7 @@ Item {
     Popup {
         id: pop
         y: sel.height + 4
-        width: Math.max(sel.width, list.contentItem.childrenRect.width + 24)
+        width: Math.max(sel.width, sel.widest + 36)   // measured from the labels, not from the list: the list's own width follows this one
         height: Math.min(360, list.contentHeight + 12)
         padding: 6
         background: Rectangle { color: "#f2080808"; radius: Theme.radius; border.color: Theme.line }

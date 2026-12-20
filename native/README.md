@@ -21,8 +21,12 @@ Self-test, with no window and no sound (needs `node` and `ffmpeg` for the made-u
 native/tests/selftest.sh
 ```
 
-It signs in to the made-up server, opens the home page and a title, plays the file with mpv, pauses, seeks, switches the
-look and signs out.
+It signs in to the made-up server and goes through the app: home, collections, a title, playing the file with mpv, pausing,
+seeking, the screen being kept on, search, settings, back and forward, the four looks, the update path, and signing out
+(about 70 checks). `SELFTEST_MODE=modern|oldroutes|legacy|collapse` runs it against a server that behaves like Jellyfin 12, an
+older routes-only one, one older than 10.7, or a user with "Group movies into collections" on. `SELFTEST_SETTINGS` starts with
+saved options (for example `'{"scale":1.5,"touchMode":"on"}'`), `SELFTEST_FULL=<file>` keeps the app's whole log (to look for
+warnings), and `JELLYFLIX_SHOTS=<folder>` saves a picture of each page in each look.
 
-Not there yet compared with the Electron app: search results paging, My List page, holiday banner, settings for the
-player, auto-update, and the Windows and macOS packages.
+The app's own code is in `src/` (C++: the player, the network, the system's media controls) and `qml/` (the pages). The old
+Electron app is still in the repository's `src/` folder at the top level.

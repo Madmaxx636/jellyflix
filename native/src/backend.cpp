@@ -17,13 +17,11 @@
 #include <QFileInfo>
 #include <QNetworkRequest>
 #include <QProcess>
-#include <QProcess>
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QSslError>
 #include <QStandardPaths>
 #include <QSysInfo>
-#include <QUrl>
 #include <QUuid>
 
 namespace {
@@ -105,7 +103,10 @@ void Backend::forgetCertificates() { m_settings.remove("trustedCertificates"); }
 
 void Backend::request(const QString &method, const QString &url, const QString &body, const QString &token, const QJSValue &callback) {
     QNetworkRequest req{QUrl(url)};
+    // The standard header is what current servers read (Jellyfin 12 ignores every X-Emby-* header). Servers older than 10.7 only
+    // know the X-Emby-Authorization spelling, so it carries the same value; a current server simply doesn't look at it.
     req.setRawHeader("Authorization", authorization(token).toUtf8());
+    req.setRawHeader("X-Emby-Authorization", authorization(token).toUtf8());
     req.setRawHeader("Accept", "application/json");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(30000);

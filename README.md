@@ -6,8 +6,9 @@ audio and subtitle format plays as the file it is and the server never converts 
 Electron, React and TypeScript (the code is still in `src/`). Runs on Linux and Windows (the macOS build exists and passes its
 tests, but is not released yet).
 
-**Install:** the release page has a Linux `.deb` (`sudo apt install ./Jellyflix-…-linux-amd64.deb`) and a Windows `.zip`
-(unzip it anywhere and run `jellyflix.exe`; it is not signed, so SmartScreen warns once). Everything below describes the
+**Install:** the release page has a Windows installer (`-setup.exe`, which also updates itself) and a `.zip` (unzip it anywhere
+and run `jellyflix.exe`); neither is signed, so SmartScreen warns once. For Linux it has a `.deb`
+(`sudo apt install ./Jellyflix-…-linux-amd64.deb`), an `.rpm` and an Arch `.pkg.tar.zst`. Everything below describes the
 features; the sections on Electron, packaging and the web-engine tests describe the 0.x app.
 
 The four looks are approximations of how those services are laid out and worded. They use no logos or artwork from
@@ -130,18 +131,18 @@ Newer routes (`/UserViews`, `/UserItems/Resume`, `/Items/Latest`, `/Items/{id}`,
 
 ## Android and Google TV
 
-Every release also has an `.apk` for Android phones, tablets and Google TV (Android 7 or newer). It is one app: on a TV it
-shows up in the launcher row and works with the remote. Download it from the release, open it on the device, and allow the
-install when Android asks (it is not on Google Play). The app is signed with the project's key, so a newer `.apk` installs
-over an older one. The source is in `android/`.
+The 0.x releases came with an `.apk` for Android phones, tablets and Google TV (Android 7 or newer); it is one app and works
+with a TV remote. The 1.0 releases are desktop only for now, so they have no `.apk` yet. The source of the Android app is in
+`android/`.
 
 ## Updates
 
-The app asks GitHub for the newest release when it starts and every six hours, and tells you when there is one. The
-Windows installer and the Linux AppImage download it in the background and offer "Restart now"; the other installs (macOS,
-the portable exe, deb, rpm, pacman, tar.gz) show a "Download" button that opens the release page. macOS builds are not signed,
-which is why they can't replace themselves. Settings > About has "Check now" and a switch to turn the automatic check off.
-Nothing is sent to GitHub besides the request for the release.
+The app asks GitHub for the newest release when it starts and every six hours, and tells you when there is one. On Windows
+(installed with the setup program) and on Linux installs from the `.deb`, `.rpm` or Arch package, "Update now" downloads the
+new package, checks it against the release's SHA-256 checksum, installs it (Linux asks for your password) and starts the new
+version. Anything else (the unzipped Windows folder, a build you made yourself) shows a "Download" button that opens the release
+page. Settings > About has "Check now" and a switch to turn the automatic check off. Nothing is sent to GitHub besides the
+request for the release.
 
 ## Security
 

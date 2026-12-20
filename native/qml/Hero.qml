@@ -87,7 +87,7 @@ Item {
             }
         }
         Text {
-            visible: hero.details && hero.item && hero.item.Taglines && hero.item.Taglines.length
+            visible: !!(hero.details && hero.item && hero.item.Taglines && hero.item.Taglines.length)
             width: parent.width; text: hero.item && hero.item.Taglines && hero.item.Taglines.length ? hero.item.Taglines[0] : ""; color: Theme.muted; font.italic: true; font.pixelSize: 15; wrapMode: Text.Wrap
         }
         Text {
