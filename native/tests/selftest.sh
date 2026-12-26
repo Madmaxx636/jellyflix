@@ -28,7 +28,8 @@ bus=""; if [ "$(uname)" = "Linux" ] && command -v dbus-run-session >/dev/null 2>
 # SELFTEST_SETTINGS='{"scale":1.5,"touchMode":"off"}' starts with those options saved.
 render="JELLYFLIX_HEADLESS=1 QT_QPA_PLATFORM=offscreen"; [ -n "${SELFTEST_GL:-}" ] && render=""
 if [ -n "${SELFTEST_SETTINGS:-}" ]; then mkdir -p "$home/.config/jellyflix"; printf '[General]\nsettings="%s"\n' "${SELFTEST_SETTINGS//\"/\\\"}" >"$home/.config/jellyflix/jellyflix.conf"; fi
-( env $render XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" JELLYFLIX_UPDATE_DRYRUN=1 JELLYFLIX_UPDATE_URL="http://127.0.0.1:$port/updates/latest" JELLYFLIX_TEST_SERVER="http://127.0.0.1:$port" HOME="$home" $bus "$app" >"$out" 2>&1; echo $? >"$home/status" ) &
+# QT_FORCE_STDERR_LOGGING: without it Windows drops the results of a program that has no console, and a failure there says nothing
+( env $render QT_FORCE_STDERR_LOGGING=1 XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" JELLYFLIX_UPDATE_DRYRUN=1 JELLYFLIX_UPDATE_URL="http://127.0.0.1:$port/updates/latest" JELLYFLIX_TEST_SERVER="http://127.0.0.1:$port" HOME="$home" $bus "$app" >"$out" 2>&1; echo $? >"$home/status" ) &
 runner=$!
 for _ in $(seq 1 120); do
   kill -0 "$runner" 2>/dev/null || break

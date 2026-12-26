@@ -36,7 +36,8 @@ Item {
 
     function signIn() {
         check("login: the sign-in page is showing when nobody is signed in", app.loginPage.visible && Api.session === null)
-        until("keys: the sign-in page starts in the first box to fill in", () => app.activeFocusItem === child("server"), signInByKeys, 3000)
+        // settings outlive a run on Windows and macOS, so a second run there starts with the server box already filled
+        until("keys: the sign-in page starts in the first box to fill in", () => app.activeFocusItem === child(child("server").text ? "user" : "server"), signInByKeys, 3000)
     }
     function signInByKeys() {
         child("server").text = Backend.testServer
