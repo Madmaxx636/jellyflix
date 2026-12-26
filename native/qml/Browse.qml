@@ -28,6 +28,13 @@ PageBase {
     property bool loading: false
     property string error: ""
     property var genreList: []
+    property string decade: ""
+    property string rating: ""
+    property string resolution: ""
+    property string letter: ""
+    property var values: ({ years: [], ratings: [] })
+    readonly property bool byName: sort === "name" || sort === "name-desc"
+    readonly property var decades: { var seen = {}; values.years.forEach(y => seen[Math.floor(y / 10) * 10] = true); return Object.keys(seen).sort().reverse() }
     property int serial: 0
     readonly property var sorts: [
         { value: "name", label: "Name (A–Z)", by: "SortName", order: "Ascending" }, { value: "name-desc", label: "Name (Z–A)", by: "SortName", order: "Descending" },
@@ -42,6 +49,9 @@ PageBase {
         if (filter === "unplayed") filters.push("IsUnplayed"); else if (filter === "played") filters.push("IsPlayed"); else if (filter === "fav") filters.push("IsFavorite")
         var q = { parentId: base.parentId, types: types, genres: genre ? [genre] : [], filters: filters, sortBy: s.by, sortOrder: s.order, start: start, limit: s.by === "Random" ? 60 : 48, lean: true }
         if (base.personId) q.personId = base.personId
+        if (decade) q.years = values.years.filter(y => Math.floor(y / 10) * 10 === Number(decade))
+        q.rating = rating; q.resolution = resolution
+        if (byName) q.letter = letter
         return q
     }
     function reload() { serial++; loading = false; items = []; total = -1; error = ""; more() }   // (an answer still on its way is for the old list and is ignored)
@@ -61,6 +71,7 @@ PageBase {
     }
     Component.onCompleted: {
         reload()
+        if (!hideFilter && !base.personId) Api.filterValues({ types: base.types, parentId: base.parentId }, v => values = v)
         if (genreScope) Api.genres({ types: genreTypes, parentId: base.parentId }, r => genreList = r)
     }
     Connections { target: Flags; function onVersionChanged() { if (page.dropUnfavorited) page.items = page.items.filter(i => Flags.fav(i)) } }
@@ -76,13 +87,18 @@ PageBase {
                 font.pixelSize: Theme.hbo ? 26 : 32; font.weight: Theme.hbo ? Font.Light : Font.Bold; font.letterSpacing: Theme.hbo ? 4 : 0
                 height: 40; verticalAlignment: Text.AlignVCenter
             }
-            Item { width: Math.max(0, head.width - 700); height: 1; visible: head.width > 900 }
-            Row {
-                spacing: 14
+            Flow {
+                width: head.width; spacing: 14
+                Select { objectName: "decade"; visible: page.decades.length > 1; value: page.decade; onPicked: v => { page.decade = v; page.reload() }
+                    options: [{ value: "", label: "Any year" }].concat(page.decades.map(d => ({ value: d, label: d + "s" }))) }
+                Select { objectName: "rating"; visible: page.values.ratings.length > 1; value: page.rating; onPicked: v => { page.rating = v; page.reload() }
+                    options: [{ value: "", label: "Any rating" }].concat(page.values.ratings.map(r => ({ value: r, label: r }))) }
+                Select { objectName: "resolution"; visible: !page.hideFilter; value: page.resolution; onPicked: v => { page.resolution = v; page.reload() }
+                    options: [{ value: "", label: "Any quality" }, { value: "4k", label: "4K" }, { value: "hd", label: "HD" }, { value: "sd", label: "Standard definition" }] }
                 Row { visible: page.genreScope && page.lockedGenre === ""; spacing: 8
                     Text { text: Theme.words.genres; color: Theme.muted; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
                     Select { options: [{ value: "", label: "All genres" }].concat(page.genreList.map(g => ({ value: g, label: g }))); value: page.genre; onPicked: v => { page.genre = v; page.reload() } } }
-                Seg { visible: page.typeSwitch; anchors.verticalCenter: parent.verticalCenter; options: [{ value: "all", label: "All" }, { value: "movies", label: "Movies" }, { value: "shows", label: "Shows" }]; value: page.kind; onPicked: v => { page.kind = v; page.reload() } }
+                Seg { visible: page.typeSwitch; options: [{ value: "all", label: "All" }, { value: "movies", label: "Movies" }, { value: "shows", label: "Shows" }]; value: page.kind; onPicked: v => { page.kind = v; page.reload() } }
                 Row { visible: !page.hideFilter; spacing: 8
                     Text { text: "Show"; color: Theme.muted; font.pixelSize: 13; anchors.verticalCenter: parent.verticalCenter }
                     Select { options: [{ value: "all", label: "Everything" }, { value: "unplayed", label: "Unwatched" }, { value: "played", label: "Watched" }, { value: "fav", label: "In " + Theme.words.myList }]; value: page.filter; onPicked: v => { page.filter = v; page.reload() } } }
@@ -93,6 +109,19 @@ PageBase {
         }
     }
     Loader { width: parent.width; sourceComponent: page.header }
+    Flow {
+        visible: page.byName && !page.base.personId && (page.total > 30 || page.letter !== "")
+        width: parent.width; spacing: 2; bottomPadding: 4
+        Repeater {
+            model: ["All", "#"].concat("ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""))
+            delegate: Rectangle {
+                readonly property bool on: page.letter === (modelData === "All" ? "" : modelData)
+                width: modelData === "All" ? 40 : 26; height: 28; radius: 4; color: on ? Theme.accent : (hit.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent")
+                Text { anchors.centerIn: parent; text: modelData; color: on ? Theme.onAccent : Theme.muted; font.pixelSize: 13; font.bold: true }
+                Press { id: hit; anchors.fill: parent; hoverEnabled: true; onClicked: { page.letter = modelData === "All" ? "" : modelData; page.reload() } }
+            }
+        }
+    }
 
     Column {
         visible: page.error !== ""

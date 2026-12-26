@@ -46,5 +46,5 @@ Item {
         }
     }
     HoverHandler { id: hover }
-    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: tile.clicked() }
+    Press { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: tile.clicked() }
 }

@@ -108,13 +108,31 @@ FocusScope {
                 }
             }
             Rectangle {
-                visible: card.item && card.item.UserData && card.item.UserData.PlayedPercentage > 0 && card.item.UserData.PlayedPercentage < 100
+                id: progress
+                readonly property real pct: { Flags.version; return card.item ? Flags.percent(card.item) : 0 }
+                visible: pct > 0 && pct < 100
                 anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 4; color: Qt.rgba(0, 0, 0, 0.6)
-                Rectangle { height: parent.height; width: card.item && card.item.UserData ? parent.width * card.item.UserData.PlayedPercentage / 100 : 0; color: Theme.accent }
+                Rectangle { height: parent.height; width: parent.width * progress.pct / 100; color: Theme.accent }
+            }
+            Rectangle {
+                visible: { Flags.version; return !!card.item && ["Movie", "Series", "Episode"].indexOf(card.item.Type) >= 0 && Flags.played(card.item) }
+                anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 6; width: 22; height: 22; radius: 11; color: Qt.rgba(0, 0, 0, 0.72)
+                Icon { anchors.centerIn: parent; name: "check"; size: 14 }
             }
         }
     }
-    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; z: -1; onClicked: { card.forceActiveFocus(); Nav.openTitle(card.item) } }
+    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; z: -1
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: event => { card.forceActiveFocus(); if (event.button === Qt.RightButton) card.openMenu(); else Nav.openTitle(card.item) }
+        onPressAndHold: card.openMenu() }
+    Keys.onMenuPressed: openMenu()
+    // built only when asked for: there are hundreds of cards
+    function openMenu() { menu.active = true; menu.item.popup() }
+    Loader {
+        id: menu
+        active: false
+        sourceComponent: CardMenu { forItem: card.item }
+    }
     Keys.onReturnPressed: Nav.openTitle(card.item)
     Keys.onEnterPressed: Nav.openTitle(card.item)
     Keys.onSpacePressed: Nav.openTitle(card.item)

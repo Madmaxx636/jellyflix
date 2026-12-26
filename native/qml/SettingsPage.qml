@@ -15,6 +15,14 @@ PageBase {
     readonly property var languages: [["eng", "English"], ["spa", "Spanish"], ["fra", "French"], ["deu", "German"], ["ita", "Italian"], ["por", "Portuguese"], ["jpn", "Japanese"], ["kor", "Korean"], ["zho", "Chinese"], ["rus", "Russian"], ["hin", "Hindi"], ["ara", "Arabic"], ["nld", "Dutch"], ["swe", "Swedish"], ["pol", "Polish"], ["tur", "Turkish"]]
     readonly property var langOptions: languages.map(l => ({ value: l[0], label: l[1] }))
     readonly property var sizes: [0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2]
+    // the sound devices mpv can see; one that was chosen and has since been unplugged stays listed, so it isn't lost
+    readonly property var audioOutputs: {
+        var out = [{ value: "auto", label: "System default" }]
+        var list = Nav.video ? Nav.video.audioDevices() : []
+        list.forEach(d => { if (d.name !== "auto") out.push({ value: d.name, label: d.description || d.name }) })
+        if (!out.some(o => o.value === Settings.audioDevice)) out.push({ value: Settings.audioDevice, label: Settings.audioDevice + " (not connected)" })
+        return out
+    }
     readonly property var controlSizes: [0.8, 1, 1.25, 1.5, 1.75, 2]
     function nearest(list, v) { return list.reduce((b, x) => Math.abs(x - v) < Math.abs(b - v) ? x : b, list[0]) }
     function pct(list) { return list.map(v => ({ value: v, label: Math.round(v * 100) + "%" })) }
@@ -28,6 +36,12 @@ PageBase {
             { id: "autoplayNext", label: "Autoplay next episode", hint: "Start the next episode when one ends, after a short countdown.", kind: "toggle", prop: "autoplayNext" },
             { id: "skipIntro", label: "Skip intros", hint: "Uses the intro and credits markers Jellyfin has for a title.", kind: "select", prop: "skipIntro",
               options: [{ value: "button", label: "Show a Skip button" }, { value: "auto", label: "Skip automatically" }, { value: "off", label: "Never" }] },
+            { id: "remoteControl", label: "Allow remote control", hint: "Lets the Jellyfin app on your phone, or another client signed in to this server, start and control what plays here.", kind: "toggle", prop: "remoteControl" },
+            { id: "preferredVersion", label: "Preferred version", hint: "Used when the server holds a title in more than one version. You can still pick another on the title's page.", kind: "select", prop: "preferredVersion",
+              options: [{ value: "server", label: "Whatever the server lists first" }, { value: "highest", label: "Highest resolution" }, { value: "1080", label: "Up to 1080p" }, { value: "720", label: "Up to 720p" }] },
+            { id: "passthrough", label: "Send Dolby and DTS to a receiver", hint: "Passes the sound through untouched. Turn it on only if a receiver or TV that decodes it is connected.", kind: "toggle", prop: "passthrough" },
+            { id: "nightMode", label: "Night mode", hint: "Makes quiet parts louder and loud parts quieter.", kind: "toggle", prop: "nightMode" },
+            { id: "audioDevice", label: "Sound output", kind: "select", prop: "audioDevice", options: audioOutputs },
             { id: "audioLang", label: "Preferred audio language", hint: "Used whenever a title has that language.", kind: "select", prop: "audioLang", options: [{ value: "", label: "Whatever the file starts with" }].concat(langOptions) },
             { id: "subtitleMode", label: "Subtitles", kind: "select", prop: "subtitleMode",
               options: [{ value: "off", label: "Off" }, { value: "foreign", label: "Only when the audio isn't my language" }, { value: "always", label: "Always on" }] },
@@ -43,6 +57,8 @@ PageBase {
             { id: "rememberVolume", label: "Remember the volume", hint: "Start each video at the volume you left the last one at.", kind: "toggle", prop: "rememberVolume" },
             { id: "subSize", label: "Subtitle size", kind: "select", prop: "subSize", options: [{ value: "small", label: "Small" }, { value: "medium", label: "Medium" }, { value: "large", label: "Large" }, { value: "huge", label: "Huge" }] },
             { id: "subColor", label: "Subtitle colour", kind: "select", prop: "subColor", options: [{ value: "white", label: "White" }, { value: "yellow", label: "Yellow" }, { value: "cyan", label: "Cyan" }, { value: "green", label: "Green" }] },
+            { id: "subPosition", label: "Subtitle position", kind: "select", prop: "subPosition", options: [{ value: "bottom", label: "Bottom" }, { value: "raised", label: "A little higher" }, { value: "middle", label: "Middle" }, { value: "top", label: "Top" }] },
+            { id: "subFont", label: "Subtitle lettering", kind: "select", prop: "subFont", options: [{ value: "sans-serif", label: "Plain" }, { value: "serif", label: "Serif" }, { value: "monospace", label: "Typewriter" }] },
             { id: "subBackground", label: "Subtitle background", kind: "select", prop: "subBackground", options: [{ value: "shadow", label: "Outline" }, { value: "dark", label: "Dark box" }, { value: "solid", label: "Black box" }, { value: "none", label: "None" }] }
         ] },
         { id: "appearance", label: "Appearance", rows: [
@@ -122,7 +138,7 @@ PageBase {
                     width: 220; height: 40
                     Rectangle { width: 2; height: parent.height; color: ma.containsMouse ? Theme.accent : "transparent" }
                     Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: modelData.label.toUpperCase(); color: ma.containsMouse ? "white" : Theme.muted; font.pixelSize: 12; font.letterSpacing: 2 }
-                    MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.scrollTo(sectionList.mapToItem(page.contentItem, 0, secs.itemAt(index).y).y - Theme.navH - 16) }
+                    Press { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.scrollTo(sectionList.mapToItem(page.contentItem, 0, secs.itemAt(index).y).y - Theme.navH - 16) }
                 }
             }
         }

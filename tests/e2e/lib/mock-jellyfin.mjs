@@ -86,7 +86,8 @@ const views = [
   { Id: 'lib-movies', Name: 'Movies', CollectionType: 'movies', Type: 'CollectionFolder', ImageTags: {}, ord: 400 },
   { Id: 'lib-shows', Name: 'Shows', CollectionType: 'tvshows', Type: 'CollectionFolder', ImageTags: {}, ord: 401 },
   { Id: 'lib-collections', Name: 'Collections', CollectionType: 'boxsets', Type: 'CollectionFolder', ImageTags: { Primary: 'p' }, ord: 402 },
-  { Id: 'lib-music', Name: 'Music', CollectionType: 'music', Type: 'CollectionFolder', ImageTags: {}, ord: 403 } // the app should hide this one
+  { Id: 'lib-livetv', Name: 'Live TV', CollectionType: 'livetv', Type: 'CollectionFolder', ImageTags: {}, ord: 404 },
+  { Id: 'lib-music', Name: 'Music', CollectionType: 'music', Type: 'CollectionFolder', ImageTags: {}, ord: 403 } 
 ]
 
 const episodes = []
@@ -95,7 +96,7 @@ series.forEach((s, si) => {
   for (let sn = 1; sn <= seasons; sn++) {
     for (let en = 1; en <= 7; en++) {
       episodes.push({
-        Id: `${s.Id}e${sn}x${en}`, Name: EPNAMES[(si * 5 + sn * 3 + en) % EPNAMES.length], Type: 'Episode', SeriesId: s.Id, SeriesName: s.Name,
+        Id: `${s.Id}e${sn}x${en}`, Name: EPNAMES[(si * 5 + sn * 3 + en) % EPNAMES.length], Type: 'Episode', SeriesId: s.Id, SeriesName: s.Name, SeasonId: `${s.Id}-s${sn}`,
         ParentIndexNumber: sn, IndexNumber: en, Overview: `Season ${sn}, episode ${en}. Old secrets surface and nobody is quite who they said they were.`,
         RunTimeTicks: 47 * 600_000_000, ImageTags: { Primary: 'p' }, ParentBackdropItemId: s.Id, ParentBackdropImageTags: ['b'],
         UserData: { Played: sn === 1 && en <= 3 }, ord: 500 + episodes.length
@@ -119,15 +120,28 @@ if (process.env.MOCK_HOLIDAYS === '1') {
   if (ep) ep.Name = 'The Night of the Meek'
 }
 
-const all = new Map([...movies, ...series, ...boxsets, ...views, ...episodes, ...people].map(x => [x.Id, x]))
+const artists = ['The Mockers', 'Test Pattern', 'Stand In'].map((Name, i) => ({ Id: `ar${i}`, Name, Type: 'MusicArtist', ImageTags: {}, ord: 900 + i }))
+const albums = artists.flatMap((a, i) => [1, 2].map(n => ({ Id: `al${i}-${n}`, Name: `${a.Name} Vol. ${n}`, Type: 'MusicAlbum', AlbumArtist: a.Name, artistId: a.Id, ProductionYear: 2000 + n, ImageTags: {}, ord: 920 + i * 2 + n })))
+const songs = albums.flatMap((al, i) => [1, 2, 3, 4].map(n => ({ Id: `${al.Id}-t${n}`, Name: `Song ${n} of ${al.Name}`, Type: 'Audio', Album: al.Name, AlbumId: al.Id, AlbumArtist: al.AlbumArtist, Artists: [al.AlbumArtist], artistId: al.artistId, IndexNumber: n, RunTimeTicks: 12 * SEC, ImageTags: {}, ord: 940 + i * 4 + n })))
+const all = new Map([...artists, ...albums, ...songs].map(x => [x.Id, x]).concat([...movies, ...series, ...boxsets, ...views, ...episodes, ...people].map(x => [x.Id, x])))
 const get = id => all.get(id) ?? (id.startsWith('x-') ? { Id: id, Name: 'Extra', Type: 'Video', ord: hash(id) % 500 } : undefined)
 const ud = new Map() // id -> { IsFavorite, Played } overrides made through the API
 let logouts = 0 // how many times a client said it was signing out
 const stops = new Map() // item id -> last position (ticks) the player reported when it stopped
+const timers = new Map() // programme id -> scheduled recording
+const liveLog = { opened: 0, closed: 0 }
+const channels = ['Mock One', 'Mock News'].map((Name, i) => ({ Id: `ch${i}`, Name, Type: 'TvChannel', ChannelNumber: String(i + 2), ImageTags: {}, ord: 990 + i }))
+const programsOf = ch => [0, 1, 2].map(n => ({ Id: `${ch}-p${n}`, ChannelId: ch, Name: `Show ${n + 1}`, Overview: 'A made-up programme.', StartDate: new Date(Date.now() + (n - 0.5) * 3600e3).toISOString(), EndDate: new Date(Date.now() + (n + 0.5) * 3600e3).toISOString() }))
+const sockets = new Set() // live WebSocket connections
+const syncLog = [] // what was asked of SyncPlay
+let capabilities = null
+const wsFrame = s => { const b = Buffer.from(s); const head = b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]); return Buffer.concat([head, b]) }
+const push = (MessageType, Data) => { for (const s of sockets) s.write(wsFrame(JSON.stringify({ MessageType, Data }))) }
+const downloaded = new Set() // items a subtitle was downloaded for
 const failing = new Map() // path fragment -> status: requests whose path contains the fragment fail with that status (see /__fail)
 
 const V = it => { const { children, ord, ...rest } = it; void children; void ord; return { ...rest, UserData: { ...(it.UserData ?? {}), ...(ud.get(it.Id) ?? {}) } } }
-const STREAMS = [
+const ALL_STREAMS = [
   { Index: 0, Type: 'Video', Codec: 'h264', DisplayTitle: '360p H264' },
   { Index: 1, Type: 'Audio', Codec: 'aac', Language: 'eng', DisplayTitle: 'English - AAC - Stereo', IsDefault: true, Channels: 2 },
   { Index: 2, Type: 'Audio', Codec: 'aac', Language: 'spa', DisplayTitle: 'Spanish - AAC - Stereo', Channels: 2 },
@@ -148,9 +162,9 @@ const tileSvg = () => `<svg xmlns="http://www.w3.org/2000/svg" width="800" heigh
 const detail = it => {
   const base = V(it)
   if (it.Type === 'Movie' || it.Type === 'Series') {
-    return { ...base, People: castFor(it.ord), Studios: [{ Name: 'Mock Pictures' }], MediaSources: [{ Id: 'ms1', RunTimeTicks: 12 * SEC, MediaStreams: STREAMS }], Trickplay: TRICKPLAY }
+    return { ...base, People: castFor(it.ord), Studios: [{ Name: 'Mock Pictures' }], MediaSources: [{ Id: 'ms1', Name: 'Standard', RunTimeTicks: 12 * SEC, MediaStreams: ALL_STREAMS }, ...(it.Type === 'Movie' ? [{ Id: 'ms2', Name: '4K', RunTimeTicks: 12 * SEC, MediaStreams: ALL_STREAMS }] : [])], Trickplay: TRICKPLAY, ...(it.Type === 'Movie' ? { Chapters: [{ StartPositionTicks: 0, Name: 'Opening' }, { StartPositionTicks: 4 * SEC, Name: 'Middle' }, { StartPositionTicks: 8 * SEC, Name: 'Ending' }] } : {}) }
   }
-  if (it.Type === 'Episode') return { ...base, MediaSources: [{ Id: 'ms1', RunTimeTicks: 12 * SEC, MediaStreams: STREAMS }], Trickplay: TRICKPLAY }
+  if (it.Type === 'Episode') return { ...base, MediaSources: [{ Id: 'ms1', RunTimeTicks: 12 * SEC, MediaStreams: ALL_STREAMS }], Trickplay: TRICKPLAY }
   return base
 }
 
@@ -212,6 +226,9 @@ function queryItems(q) {
   else if (parent === 'lib-movies') pool = movies
   else if (parent === 'lib-shows') pool = series
   else if (parent === 'lib-collections') pool = boxsets
+  else if (parent === 'lib-music') pool = [...albums, ...songs]
+  else if (parent && all.get(parent)?.Type === 'MusicAlbum') pool = songs.filter(x => x.AlbumId === parent)
+  else if (q.get('AlbumArtistIds')) pool = [...albums, ...songs].filter(x => x.artistId === q.get('AlbumArtistIds'))
   else if (parent && all.get(parent)?.Type === 'BoxSet') pool = all.get(parent).children.map(get)
   else pool = [...movies, ...series, ...boxsets, ...(types.includes('Episode') ? episodes : [])]
   if (types.length) pool = pool.filter(x => types.includes(x.Type))
@@ -228,6 +245,14 @@ function queryItems(q) {
   if (person) pool = pool.filter(x => castFor(x.ord).some(p => p.Id === person))
   // Like the real server, only group plain browsing lists (not filtered by genre, favourites, a person or a search).
   if (MODE === 'collapse' && q.get('CollapseBoxSetItems') !== 'false' && types.includes('Movie') && !types.includes('BoxSet') && !genres.length && !filters.length && !term && !person) pool = collapseBoxes(pool)
+  const years = (q.get('Years') ?? '').split(',').filter(Boolean).map(Number)
+  if (years.length) pool = pool.filter(x => years.includes(x.ProductionYear))
+  if (q.get('OfficialRatings')) pool = pool.filter(x => x.OfficialRating === q.get('OfficialRatings'))
+  if (q.get('Is4K') === 'true') pool = pool.filter(x => x.ord % 10 === 0)
+  if (q.get('IsHD')) pool = pool.filter(x => (x.ord % 3 !== 0) === (q.get('IsHD') === 'true'))
+  const starts = (q.get('NameStartsWith') ?? '').toLowerCase()
+  if (starts) pool = pool.filter(x => x.Name.toLowerCase().startsWith(starts))
+  if (q.get('NameLessThan')) pool = pool.filter(x => x.Name.toLowerCase() < q.get('NameLessThan').toLowerCase())
   const by = (q.get('SortBy') ?? '').split(',')[0]
   const dir = q.get('SortOrder') === 'Descending' ? -1 : 1
   const keyOf = { SortName: x => x.Name.toLowerCase(), DateCreated: x => x.DateCreated ?? '', PremiereDate: x => x.PremiereDate ?? '', CommunityRating: x => x.CommunityRating ?? 0, ProductionYear: x => x.ProductionYear ?? 0, Random: x => hash(x.Id + (q.get('Seed') ?? '')) }[by]
@@ -280,11 +305,13 @@ const handler = async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
 
   let m
-  if (p === '/__reset') { ud.clear(); stops.clear(); failing.clear(); return text(res, 200, 'ok') }
+  if (p === '/__reset') { syncLog.length = 0; downloaded.clear(); timers.clear(); ud.clear(); stops.clear(); failing.clear(); return text(res, 200, 'ok') }
   // /__fail?match=Genres&status=500 makes every signed-in request whose path contains "Genres" fail with 500 (match= alone
   // means every one, which is how a revoked token looks); /__fail?match=Genres without a status lifts it again.
+  if (p === '/__push') { const b = JSON.parse(q.get('message')); push(b.MessageType, b.Data); return text(res, 200, 'ok') }
+  if (p === '/__remote') return json(res, { sockets: sockets.size, capabilities, sync: syncLog })
   if (p === '/__fail') { const frag = q.get('match') ?? ''; if (q.has('status')) failing.set(frag, Number(q.get('status'))); else failing.delete(frag); return text(res, 200, 'ok') }
-  if (p === '/__state') return json(res, { ...(ud.get(q.get('id')) ?? {}), stoppedAt: stops.get(q.get('id')), logouts })
+  if (p === '/__state') return json(res, { ...(ud.get(q.get('id')) ?? {}), stoppedAt: stops.get(q.get('id')), logouts, live: liveLog })
   if (p === '/System/Info/Public') return json(res, { ServerName: 'Mock', Version: MODE === 'modern' ? '12.0.0' : '10.10.0', ProductName: 'Jellyfin Server', Id: 'mockserver' })
   if (p === '/Users/Public') return json(res, [{ Name: 'demo', Id: 'u1' }, { Name: 'guest', Id: 'u2' }])
   if (p === '/Users/u1/Images/Primary') { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="#000"/><circle cx="48" cy="48" r="30" fill="#e8a317"/><rect x="92" width="4" height="96" fill="#fff"/><rect y="92" width="96" height="4" fill="#fff"/></svg>') } // a square picture with a white edge, like a real one can be
@@ -339,7 +366,10 @@ const handler = async (req, res) => {
     return json(res, list.slice(0, 20).map(V))
   }
   const one = id => (get(id) ? json(res, detail(get(id))) : json(res, {}, 404))
-  const setFlag = (id, key, on) => { ud.set(id, { ...(ud.get(id) ?? {}), [key]: on }); return json(res, { ...V(get(id)).UserData, ItemId: id }) }
+  const setFlag = (id, key, on) => {
+    const season = /^(.*)-s(\d+)$/.exec(id)
+    if (season) { for (const e of episodes.filter(e => e.SeriesId === season[1] && e.ParentIndexNumber === Number(season[2]))) ud.set(e.Id, { ...(ud.get(e.Id) ?? {}), [key]: on }); return json(res, { ItemId: id, [key]: on }) }
+    ud.set(id, { ...(ud.get(id) ?? {}), [key]: on }); return json(res, { ...V(get(id)).UserData, ItemId: id }) }
 
   if (p === '/UserViews' && newStyle) return json(res, { Items: views.map(V), TotalRecordCount: views.length })
   if (p === '/Users/u1/Views' && oldStyle) return json(res, { Items: views.map(V), TotalRecordCount: views.length })
@@ -352,6 +382,37 @@ const handler = async (req, res) => {
   }
   if (p === '/Users/u1/Items/Latest' && oldStyle) return latest()
   if (p === '/Items/Latest' && newStyle) return latest()
+  if (p === '/Items/Filters') { const list = [...movies, ...series]; return json(res, { Years: [...new Set(list.map(x => x.ProductionYear).filter(Boolean))].sort(), OfficialRatings: [...new Set(list.map(x => x.OfficialRating).filter(Boolean))].sort(), Genres: GENRES, Tags: [] }) }
+  if (p === '/Artists/AlbumArtists') return json(res, { Items: artists, TotalRecordCount: artists.length })
+  if (/^\/Audio\/[^/]+\/stream$/i.test(p) && MEDIA) { const f = path.join(MEDIA, 'clip.mp4'); res.writeHead(200, { 'Content-Type': 'audio/mp4', 'Content-Length': fs.statSync(f).size }); return fs.createReadStream(f).pipe(res) }
+  if (p === '/LiveTv/Channels') return json(res, { Items: channels.map(c => ({ ...c, CurrentProgram: programsOf(c.Id)[0] })) })
+  if (p === '/LiveTv/Programs') return json(res, { Items: programsOf(q.get('ChannelIds')) })
+  if (p === '/LiveTv/Recordings') return json(res, { Items: [V(movies[1])] })
+  if (p === '/LiveTv/Timers/Defaults') return json(res, { ProgramId: q.get('programId'), Name: 'Recording of ' + q.get('programId') })
+  if (p === '/LiveTv/Timers' && req.method === 'POST') { const b = JSON.parse(await readBody(req)); timers.set(b.ProgramId, { Id: 't-' + b.ProgramId, ProgramId: b.ProgramId, Name: b.Name, StartDate: new Date().toISOString() }); res.writeHead(204); return res.end() }
+  if (p === '/LiveTv/Timers') return json(res, { Items: [...timers.values()] })
+  if ((m = p.match(/^\/LiveTv\/Timers\/([^/]+)$/)) && req.method === 'DELETE') { timers.delete(m[1].slice(2)); res.writeHead(204); return res.end() }
+  if (p === '/LiveStreams/Close') { liveLog.closed++; res.writeHead(204); return res.end() }
+  if ((m = p.match(/^\/Items\/(ch\d)\/PlaybackInfo$/)) && req.method === 'POST') { liveLog.opened++; return json(res, { PlaySessionId: 'live1', MediaSources: [{ Id: 'live-src', LiveStreamId: 'ls1', SupportsDirectStream: true, MediaStreams: [] }] }) }
+  if ((m = p.match(/^\/(?:Users\/u1\/)?Items\/(ch\d)$/))) return json(res, channels.find(c => c.Id === m[1]))
+  if ((m = p.match(/^\/Items\/([^/]+)\/Download$/)) && MEDIA) { const f = path.join(MEDIA, 'clip.mp4'); res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': fs.statSync(f).size }); return fs.createReadStream(f).pipe(res) }
+  if (p === '/Sessions/Capabilities/Full') { capabilities = JSON.parse(await readBody(req)); res.writeHead(204); return res.end() }
+  if (p === '/GetUtcTime') return json(res, { RequestReceptionTime: new Date().toISOString(), ResponseTransmissionTime: new Date().toISOString() })
+  if (p === '/SyncPlay/List') return json(res, [{ GroupId: 'g1', GroupName: 'Movie night', Participants: ['guest'] }])
+  if ((m = p.match(/^\/SyncPlay\/(\w+)$/)) && req.method === 'POST') {
+    const b = JSON.parse((await readBody(req)) || '{}'); const what = m[1]; syncLog.push({ what, ...b })
+    const update = (Type, Data) => push('SyncPlayGroupUpdate', { GroupId: 'g1', Type, Data })
+    const command = (Command, PositionTicks) => push('SyncPlayCommand', { GroupId: 'g1', Command, PositionTicks, When: new Date(Date.now() + 200).toISOString(), PlaylistItemId: 'pl1' })
+    res.writeHead(204); res.end()
+    if (what === 'New' || what === 'Join') update('GroupJoined', { GroupId: 'g1', GroupName: b.GroupName ?? 'Movie night', Participants: ['demo'] })
+    if (what === 'Leave') update('GroupLeft', 'g1')
+    if (what === 'SetNewQueue') update('PlayQueue', { Reason: 'NewPlaylist', Playlist: [{ ItemId: b.PlayingQueue[0], PlaylistItemId: 'pl1' }], PlayingItemIndex: 0, StartPositionTicks: b.StartPositionTicks, IsPlaying: false })
+    if (what === 'Ready') command('Unpause', b.PositionTicks)
+    if (what === 'Pause') command('Pause', 3 * SEC)
+    if (what === 'Unpause') command('Unpause', 3 * SEC)
+    if (what === 'Seek') command('Seek', b.PositionTicks)
+    return
+  }
   if (p === '/Genres') return json(res, { Items: GENRES.map(Name => ({ Name, Id: `g-${Name}`, Type: 'Genre' })) })
   if (p === '/Items' && q.get('Ids')) { const want = q.get('Ids').split(','); return json(res, { Items: want.map(get).filter(Boolean).map(V), TotalRecordCount: want.length }) } // by id, as the real server does
   if ((p === '/Users/u1/Items' && oldStyle) || p === '/Items') return json(res, queryItems(q))
@@ -379,10 +440,17 @@ const handler = async (req, res) => {
     const items = [{ Type: 'Intro', StartTicks: 1 * SEC, EndTicks: 4 * SEC }, { Type: 'Outro', StartTicks: 9 * SEC, EndTicks: 12 * SEC }]
     return json(res, { Items: items.map(x => ({ ...x, ItemId: m[1] })), TotalRecordCount: 2 })
   }
+  if ((m = p.match(/^\/Items\/([^/]+)\/RemoteSearch\/Subtitles\/([^/]+)$/))) {
+    if (req.method === 'POST') { downloaded.add(m[1]); res.writeHead(204); return res.end() }
+    return json(res, [{ Id: 'sub1', Name: 'Mock release 1080p', ProviderName: 'Mock Subtitles' }, { Id: 'sub2', Name: 'Mock release 720p', ProviderName: 'Mock Subtitles' }])
+  }
+  if (/\/Subtitles\/\d+\/0\/Stream\.srt$/.test(p)) return text(res, 200, '1\n00:00:00,000 --> 00:00:11,000\nHello from the subtitle file\n')
   if ((m = p.match(/^\/Items\/([^/]+)\/PlaybackInfo$/)) && req.method === 'POST') {
     // Like a real server: told what the player can decode, it answers with the file to play as it is or a stream address.
     const b = JSON.parse((await readBody(req)) || '{}')
-    const source = { Id: 'ms1', ETag: 'etag1', Container: 'mp4', RunTimeTicks: 12 * SEC, MediaStreams: STREAMS, DefaultAudioStreamIndex: 1 }
+    const sidecar = n => ({ Index: 9 + n, Type: 'Subtitle', Codec: 'srt', Language: 'eng', DisplayTitle: n ? 'English (downloaded)' : 'English (file)', IsExternal: true, DeliveryUrl: `/Videos/${m[1]}/ms1/Subtitles/${9 + n}/0/Stream.srt` })
+    const STREAMS = [...ALL_STREAMS, sidecar(0), ...(downloaded.has(m[1]) ? [sidecar(1)] : [])]
+    const source = { Id: b.MediaSourceId ?? 'ms1', ETag: 'etag1', Container: 'mp4', RunTimeTicks: 12 * SEC, MediaStreams: STREAMS, DefaultAudioStreamIndex: 1 }
     if ((MODE === 'directplay' || MODE === 'brokendirect' || process.env.MOCK_DIRECT === '1') && b.EnableDirectPlay !== false) return json(res, { PlaySessionId: 'ps1', MediaSources: [{ ...source, SupportsDirectPlay: true, SupportsDirectStream: true, SupportsTranscoding: true }] })
     if (MODE === 'legacy' || MODE === 'oldroutes') return json(res, { PlaySessionId: 'ps1', MediaSources: [source] }) // older servers give no stream address
     const tq = new URLSearchParams({ MediaSourceId: 'ms1', PlaySessionId: 'ps1', VideoCodec: 'h264', AudioCodec: 'aac', SegmentContainer: 'ts' })
@@ -406,4 +474,13 @@ const handler = async (req, res) => {
 }
 // With MOCK_TLS_KEY and MOCK_TLS_CERT (file paths) it speaks HTTPS, for the self-signed certificate check.
 const server = process.env.MOCK_TLS_KEY ? https.createServer({ key: fs.readFileSync(process.env.MOCK_TLS_KEY), cert: fs.readFileSync(process.env.MOCK_TLS_CERT) }, handler) : http.createServer(handler)
+// the live connection
+server.on('upgrade', (req, socket) => {
+  if (!req.url.includes('/socket')) return socket.destroy()
+  const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
+  sockets.add(socket)
+  socket.on('end', () => socket.destroy())
+  socket.on('data', () => {}); socket.on('error', () => {}); socket.on('close', () => sockets.delete(socket))
+})
 server.listen(PORT, '127.0.0.1', () => console.log(`mock jellyfin on ${PORT}`))

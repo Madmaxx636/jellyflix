@@ -20,6 +20,7 @@ Item {
         for (var w in sets) if (best === null || Math.abs(Number(w) - 320) < Math.abs(Number(best) - 320)) best = w
         return best === null ? null : { width: Number(best), info: sets[best] }
     }
+    function chapterAt(t) { var c = player.chapters.slice().reverse().find(c => c.start <= t + 0.01); return c ? c.name : "" }
     function at(x) { return Math.max(0, Math.min(1, x / width)) * duration }
 
     Rectangle { id: track; anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: scrub.lit ? scrub.trackH * 2 : scrub.trackH; radius: 2; color: Qt.rgba(1, 1, 1, 0.28)
@@ -28,6 +29,8 @@ Item {
         Repeater { model: scrub.player.segments.filter(s => s.type === "Intro" || s.type === "Outro")
             delegate: Rectangle { x: modelData.start / scrub.duration * track.width; width: (modelData.end - modelData.start) / scrub.duration * track.width; height: parent.height; color: Qt.rgba(1, 1, 1, 0.55) } }
         Rectangle { width: Math.min(1, scrub.player.video.position / scrub.duration) * parent.width; height: parent.height; radius: 2; color: Theme.player.fill }
+        Repeater { model: scrub.player.chapters.filter(c => c.start > 1 && c.start < scrub.duration)
+            delegate: Rectangle { x: modelData.start / scrub.duration * track.width - 1; width: 2; height: parent.height; color: Qt.rgba(0, 0, 0, 0.75) } }
         Rectangle { x: Math.min(1, scrub.player.video.position / scrub.duration) * parent.width - 7; anchors.verticalCenter: parent.verticalCenter; width: 14; height: 14; radius: 7; color: Theme.player.fill; visible: scrub.lit }
     }
     MouseArea {
@@ -35,9 +38,9 @@ Item {
         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
         // while the bar is dragged the picture follows to the nearest key frame (an exact seek per mouse move is slow on big files);
         // letting go lands on the exact spot
-        onPressed: mouse => { scrub.player.video.seek(scrub.at(mouse.x)); scrub.player.wake() }
-        onPositionChanged: mouse => { scrub.hoverX = mouse.x; if (pressed) scrub.player.video.seekQuick(scrub.at(mouse.x)) }
-        onReleased: mouse => scrub.player.video.seek(scrub.at(mouse.x))
+        onPressed: mouse => { scrub.player.seekTo(scrub.at(mouse.x), true); scrub.player.wake() }
+        onPositionChanged: mouse => { scrub.hoverX = mouse.x; if (pressed) scrub.player.seekTo(scrub.at(mouse.x), true) }
+        onReleased: mouse => scrub.player.seekTo(scrub.at(mouse.x))
     }
     // the time (and picture) above the pointer
     Item {
@@ -62,7 +65,7 @@ Item {
                 }
             }
             Rectangle { id: timeTip; anchors.horizontalCenter: parent.horizontalCenter; width: tl.implicitWidth + 16; height: 22; radius: 4; color: Qt.rgba(0, 0, 0, 0.88)
-                Text { id: tl; anchors.centerIn: parent; text: Util.clock(scrub.at(scrub.hoverX)); color: "white"; font.pixelSize: 12 } }
+                Text { id: tl; anchors.centerIn: parent; text: Util.clock(scrub.at(scrub.hoverX)) + (scrub.chapterAt(scrub.at(scrub.hoverX)) ? "  " + scrub.chapterAt(scrub.at(scrub.hoverX)) : ""); color: "white"; font.pixelSize: 12 } }
         }
     }
 }

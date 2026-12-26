@@ -38,9 +38,12 @@ Rectangle {
         property bool live: true
         property string tip
         signal clicked()
+        activeFocusOnTab: live && visible
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
         width: 32; height: 32
         opacity: live ? 1 : 0.35
-        Rectangle { anchors.fill: parent; radius: 16; color: hbHover.hovered && hb.live ? Qt.rgba(1, 1, 1, 0.16) : "transparent" }
+        Rectangle { anchors.fill: parent; radius: 16; border.width: hb.activeFocus ? 2 : 0; border.color: "white"; color: hbHover.hovered && hb.live ? Qt.rgba(1, 1, 1, 0.16) : "transparent" }
         Icon { anchors.centerIn: parent; name: hb.glyph; size: 20 }
         HoverHandler { id: hbHover; cursorShape: hb.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: hb.live; onTapped: hb.clicked() }
@@ -64,7 +67,7 @@ Rectangle {
         font.weight: Theme.hbo ? Font.Light : (Theme.disney ? Font.DemiBold : Font.Black)
         font.letterSpacing: Theme.hbo ? 6 : (Theme.hulu ? -1 : (Theme.disney ? 0 : 2))
         font.italic: Theme.disney
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Nav.navigate("home", {}) }
+        Press { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Nav.navigate("home", {}) }
     }
 
     Row {
@@ -99,7 +102,7 @@ Rectangle {
                     color: Theme.hulu || Theme.hbo ? Theme.accent : "#f9f9f9"
                     visible: Theme.hulu || Theme.hbo ? parent.active : (parent.active || linkArea.containsMouse)
                 }
-                MouseArea { id: linkArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Nav.navigate(modelData[0], {}) }
+                Press { id: linkArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Nav.navigate(modelData[0], {}) }
             }
         }
         Item {
@@ -109,7 +112,7 @@ Rectangle {
                 Text { text: Theme.hbo || Theme.disney ? Theme.look.moreLabel.toUpperCase() : Theme.look.moreLabel; color: moreArea.containsMouse ? "#b3b3b3" : "#e5e5e5"; font.pixelSize: Theme.hbo ? 12 : 14; font.letterSpacing: Theme.hbo ? 2 : (Theme.disney ? 1.4 : 0) }
                 Icon { name: "chevron"; size: 14; color: "#e5e5e5"; anchors.verticalCenter: parent.verticalCenter }
             }
-            MouseArea { id: moreArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: morePop.open() }
+            Press { id: moreArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: morePop.open() }
             Popup {
                 id: morePop; y: parent.height - 12; padding: 8; width: 200
                 background: Rectangle { color: "#f5080808"; border.color: Theme.line; radius: Theme.radius }
@@ -119,7 +122,7 @@ Rectangle {
                         delegate: Rectangle {
                             width: 184; height: 38; color: ma.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
                             Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: modelData[1]; color: bar.route === modelData[0] ? Theme.accent : "#ddd"; font.pixelSize: 14; font.bold: bar.route === modelData[0] }
-                            MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { morePop.close(); Nav.navigate(modelData[0], {}) } }
+                            Press { id: ma; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { morePop.close(); Nav.navigate(modelData[0], {}) } }
                         }
                     }
                 }
@@ -147,7 +150,7 @@ Rectangle {
                 }
             }
             Item { width: 30; height: 30; Icon { anchors.centerIn: parent; name: "search"; size: 20 }
-                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { bar.searchOpen = !bar.searchOpen; if (bar.searchOpen) boxA.forceActiveFocus() } } }
+                Press { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { bar.searchOpen = !bar.searchOpen; if (bar.searchOpen) boxA.forceActiveFocus() } } }
         }
         Rectangle {
             visible: Theme.look.search === "bar" && !bar.tiny
@@ -158,7 +161,7 @@ Rectangle {
         Item {
             visible: Theme.look.search === "page" && !Theme.disney; width: 30; height: 30; anchors.verticalCenter: parent.verticalCenter
             Icon { anchors.centerIn: parent; name: "search"; size: 20 }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Nav.navigate("search", {}) }
+            Press { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Nav.navigate("search", {}) }
         }
 
         // the look
@@ -170,7 +173,7 @@ Rectangle {
             Row { id: lookRow; anchors.centerIn: parent; spacing: 6
                 Text { text: Theme.hbo ? Theme.look.label.toUpperCase() : Theme.look.label; color: lookArea.containsMouse ? "white" : "#ddd"; font.pixelSize: Theme.hbo ? 11 : 13; font.weight: Font.DemiBold; font.letterSpacing: Theme.hbo ? 1 : 0 }
                 Icon { name: "chevron"; size: 14; color: "#ddd"; anchors.verticalCenter: parent.verticalCenter } }
-            MouseArea { id: lookArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lookPop.open() }
+            Press { id: lookArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: lookPop.open() }
             Popup {
                 id: lookPop; y: parent.height + 8; x: parent.width - width; padding: 8; width: 200
                 background: Rectangle { color: "#f5080808"; border.color: Theme.line; radius: Theme.radius }
@@ -180,7 +183,7 @@ Rectangle {
                         delegate: Rectangle {
                             width: 184; height: 38; color: ma2.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
                             Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: modelData.label; color: modelData.id === Theme.lookId ? Theme.accent : "#ddd"; font.pixelSize: 14; font.bold: modelData.id === Theme.lookId }
-                            MouseArea { id: ma2; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Theme.lookId = modelData.id; Backend.setSetting("look", modelData.id); lookPop.close() } }
+                            Press { id: ma2; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Theme.lookId = modelData.id; Backend.setSetting("look", modelData.id); lookPop.close() } }
                         }
                     }
                 }
@@ -193,7 +196,7 @@ Rectangle {
             Avatar { id: me; anchors.fill: parent; name: Api.session ? Api.session.userName : ""; round: Theme.avatarRadius > 10
                 url: Api.session && Api.session.avatarTag ? Api.session.server + "/Users/" + Api.session.userId + "/Images/Primary?maxWidth=96&tag=" + encodeURIComponent(Api.session.avatarTag) : ""
                 borderWidth: Theme.disney ? 2 : 0; borderColor: Qt.rgba(1, 1, 1, 0.6) }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: profilePop.open() }
+            Press { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: profilePop.open() }
             Popup {
                 id: profilePop; y: parent.height + 10; x: parent.width - width; padding: 8; width: 230
                 background: Rectangle { color: "#f5080808"; border.color: Theme.line; radius: Theme.radius }
@@ -201,14 +204,14 @@ Rectangle {
                     Text { x: 8; height: 32; verticalAlignment: Text.AlignVCenter; text: Api.session ? Api.session.userName : ""; color: "white"; font.bold: true; font.pixelSize: 14 }
                     Rectangle { width: parent.width; height: 1; color: Theme.line }
                     Repeater {
-                        model: [["settings", Theme.words.settings, "sliders"], ["mylist", Theme.words.myList, "plus"], ["switch", Theme.words.switchProfile, "user"], ["signout", "Sign out", ""]]
+                        model: [["settings", Theme.words.settings, "sliders"], ["mylist", Theme.words.myList, "plus"], ["downloads", "Downloads", ""], ["together", "Watch together", ""], ["switch", Theme.words.switchProfile, "user"], ["signout", "Sign out", ""]]
                         delegate: Rectangle {
                             width: parent.width; height: 38; color: ma3.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
                             Row { x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 10
                                 Icon { visible: modelData[2] !== ""; name: modelData[2] === "" ? "x" : modelData[2]; size: 16; color: "#ddd"; anchors.verticalCenter: parent.verticalCenter }
                                 Text { text: modelData[1]; color: "#ddd"; font.pixelSize: 14 } }
-                            MouseArea { id: ma3; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: { profilePop.close(); if (modelData[0] === "switch" || modelData[0] === "signout") Nav.navigate("signout", {}); else Nav.navigate(modelData[0], {}) } }
+                            Press { id: ma3; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: { profilePop.close(); Nav.navigate(modelData[0], {}) } }
                         }
                     }
                 }
@@ -219,7 +222,7 @@ Rectangle {
         Item {
             visible: bar.narrow; width: 30; height: 30; anchors.verticalCenter: parent.verticalCenter
             Icon { anchors.centerIn: parent; name: "menu"; size: 22 }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: burger.open() }
+            Press { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: burger.open() }
             Popup {
                 id: burger; y: parent.height + 14; x: parent.width - width; padding: 8; width: 240
                 background: Rectangle { color: Theme.navSolid; border.color: Theme.line; radius: Theme.radius }
@@ -229,7 +232,7 @@ Rectangle {
                         delegate: Rectangle {
                             width: 224; height: 38; color: ma4.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
                             Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: modelData[1]; color: bar.route === modelData[0] ? Theme.accent : "#ddd"; font.pixelSize: 14; font.bold: bar.route === modelData[0] }
-                            MouseArea { id: ma4; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { burger.close(); Nav.navigate(modelData[0], {}) } }
+                            Press { id: ma4; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { burger.close(); Nav.navigate(modelData[0], {}) } }
                         }
                     }
                 }

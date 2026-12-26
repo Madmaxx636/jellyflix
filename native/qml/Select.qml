@@ -29,7 +29,6 @@ Item {
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pop.opened ? pop.close() : pop.open() }
     Keys.onReturnPressed: pop.open()
     Keys.onSpacePressed: pop.open()
-    Keys.onDownPressed: pop.open()
 
     Popup {
         id: pop

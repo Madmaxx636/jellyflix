@@ -23,6 +23,13 @@ QtObject {
     property int controlsHide: 3
     property bool rememberVolume: true
     property string subSize: "medium"
+    property string preferredVersion: "server"  // server, highest, 1080, 720: which copy to play when there are several
+    property bool passthrough: false            // send Dolby and DTS to a receiver as they are
+    property bool nightMode: false              // even out loud and quiet
+    property string audioDevice: "auto"
+    property string subPosition: "bottom"       // bottom, raised, middle, top
+    property string subFont: "sans-serif"
+    property bool remoteControl: true           // let a phone or another client control this one
     property string subColor: "white"
     property string subBackground: "shadow"
     property string externalPlayer: "auto"
@@ -43,7 +50,8 @@ QtObject {
 
     readonly property var keys: ["autoplayNext", "skipIntro", "audioLang", "subtitleMode", "subtitleLang", "speed", "cardSize", "showHero", "rotateHero",
         "reduceMotion", "scale", "controlsScale", "hoverControls", "controlsHide", "rememberVolume", "subSize", "subColor", "subBackground", "externalPlayer",
-        "seasonalStyle", "touchMode", "autoUpdate", "posterTitles", "rowContinue", "rowNextUp", "rowMyList", "rowSeasonal", "rowRecommended", "rowRecent", "rowTopRated", "genreRows", "hwdec"]
+        "seasonalStyle", "touchMode", "autoUpdate", "posterTitles", "rowContinue", "rowNextUp", "rowMyList", "rowSeasonal", "rowRecommended", "rowRecent", "rowTopRated", "genreRows", "hwdec",
+        "preferredVersion", "passthrough", "nightMode", "audioDevice", "subPosition", "subFont", "remoteControl"]
     readonly property var defaults: ({})
 
     // A saved value that this version doesn't understand (a hand-edited file, or one from another version) is ignored, so a bad number or an
@@ -51,7 +59,8 @@ QtObject {
     readonly property var choices: ({
         skipIntro: ["button", "auto", "off"], subtitleMode: ["off", "foreign", "always"], hoverControls: ["narrow", "always", "off"],
         cardSize: ["small", "medium", "large"], touchMode: ["auto", "on", "off"], subSize: ["small", "medium", "large", "huge"],
-        subColor: ["white", "yellow", "cyan", "green"], subBackground: ["none", "shadow", "dark", "solid"], seasonalStyle: ["classics", "all"], hwdec: ["auto-safe", "auto", "no"]
+        subColor: ["white", "yellow", "cyan", "green"], subBackground: ["none", "shadow", "dark", "solid"], seasonalStyle: ["classics", "all"], hwdec: ["auto-safe", "auto", "no"],
+        preferredVersion: ["server", "highest", "1080", "720"], subPosition: ["bottom", "raised", "middle", "top"], subFont: ["sans-serif", "serif", "monospace"]
     })
     readonly property var ranges: ({ scale: [0.5, 3], controlsScale: [0.5, 3], speed: [0.25, 4], controlsHide: [0, 60], genreRows: [0, 40] })
     function sensible(k, v) {
@@ -106,4 +115,11 @@ QtObject {
     onTouchModeChanged: save()
     onAutoUpdateChanged: save()
     onPosterTitlesChanged: save()
+    onPreferredVersionChanged: save()
+    onPassthroughChanged: save()
+    onNightModeChanged: save()
+    onAudioDeviceChanged: save()
+    onSubPositionChanged: save()
+    onSubFontChanged: save()
+    onRemoteControlChanged: { save(); if (ready && Remote.connected) Remote.announce() }
 }

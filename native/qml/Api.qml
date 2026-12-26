@@ -8,29 +8,39 @@ QtObject {
     id: api
 
     property var session: null // {server, token, userId, userName}
+    // Everyone who has signed in on this computer and not signed out, so switching doesn't mean typing the password again.
+    property var accounts: []
+    function accountKey(a) { return a.server + "|" + a.userId }
+    function keepAccounts(list) { accounts = list; Backend.setSetting("accounts", JSON.stringify(list)) }
+    function forget(a) { keepAccounts(accounts.filter(x => accountKey(x) !== accountKey(a))) }
+    /// Back to the sign-in screen, staying signed in.
+    function suspend() { session = null; Backend.removeSetting("session") }
     readonly property string fields: "Overview,Genres,ProductionYear,OfficialRating,CommunityRating,RunTimeTicks"
     readonly property string leanFields: "ProductionYear,OfficialRating,RunTimeTicks"
 
     signal signedOut(string why)
 
     function load() {
+        try { accounts = JSON.parse(Backend.setting("accounts", "[]")) } catch (e) { accounts = [] }
         var s = Backend.setting("session", "")
         if (s) { try { session = JSON.parse(s) } catch (e) { session = null } }
+        if (session) save(session)
     }
     /// Tells the server this sign-in is over (so it doesn't keep a live session and a device entry for it), then forgets it here.
     function signOut() {
-        if (session) call("POST", "/Sessions/Logout", null, function () {})
+        if (session) { call("POST", "/Sessions/Logout", null, function () {}); forget(session) }
         save(null)
     }
     function save(s) {
         session = s
+        if (s) keepAccounts([s].concat(accounts.filter(x => accountKey(x) !== accountKey(s))))
         if (s) Backend.setSetting("session", JSON.stringify(s)); else Backend.removeSetting("session")
     }
 
     // ----- plumbing -----
     function raw(method, url, body, token, cb) {
         Backend.request(method, url, body ? JSON.stringify(body) : "", token || "", function (r) {
-            if (r.status === 401 && token && session) { save(null); signedOut("The server ended your session. Please sign in again.") }
+            if (r.status === 401 && token && session) { forget(session); save(null); signedOut("The server ended your session. Please sign in again.") }
             // A 2xx that is not JSON is not Jellyfin talking (a proxy's error page, a captive portal). Callers read r.data, so treat it as a failure
             // instead of letting them trip over it and leave a page loading for ever.
             if (r.ok && r.data === undefined && r.text) { r.ok = false; r.error = "The server answered with something that isn't Jellyfin's data." }
@@ -71,6 +81,11 @@ QtObject {
         if (q.noImages) p.push("EnableImages=false")
         if (q.ids && q.ids.length) p.push("Ids=" + q.ids.join(","))
         if (q.tags && q.tags.length) p.push("Tags=" + encodeURIComponent(q.tags.join("|")))
+        if (q.albumArtistIds && q.albumArtistIds.length) p.push("AlbumArtistIds=" + q.albumArtistIds.join(","))
+        if (q.years && q.years.length) p.push("Years=" + q.years.join(","))
+        if (q.rating) p.push("OfficialRatings=" + encodeURIComponent(q.rating))
+        if (q.resolution === "4k") p.push("Is4K=true"); else if (q.resolution === "hd") p.push("IsHD=true"); else if (q.resolution === "sd") p.push("IsHD=false")
+        if (q.letter === "#") p.push("NameLessThan=A"); else if (q.letter) p.push("NameStartsWith=" + encodeURIComponent(q.letter))
         return p.join("&")
     }
 
@@ -122,14 +137,16 @@ QtObject {
     }
 
     // ----- the library -----
-    function browsable(v) { return ["movies", "tvshows", "boxsets", "homevideos", "mixed", ""].indexOf((v.CollectionType || "").toLowerCase()) >= 0 }
-    function views(cb) { firstThatExists("views", ["/UserViews?userId=" + session.userId, "/Users/" + session.userId + "/Views"], r => cb(r.ok ? r.data.Items.filter(browsable) : [])) }
+    function browsable(v) { return ["movies", "tvshows", "boxsets", "homevideos", "mixed", "music", "livetv", ""].indexOf((v.CollectionType || "").toLowerCase()) >= 0 }
+    /// What went wrong, in words, for a page to show; "" when nothing did.
+    function why(r) { return r.ok ? "" : (r.status ? "the server answered " + r.status : (r.error || "no answer")) }
+    function views(cb) { firstThatExists("views", ["/UserViews?userId=" + session.userId, "/Users/" + session.userId + "/Views"], r => cb(r.ok ? r.data.Items.filter(browsable) : [], why(r))) }
     /// Continue Watching is the canary: if even that fails it's a sign-in or connection problem worth showing.
     function probe(cb) { firstThatExists("resume", ["/UserItems/Resume?userId=" + session.userId + "&Limit=1", "/Users/" + session.userId + "/Items/Resume?Limit=1"], r => cb(r.ok ? "" : (r.status ? "the server answered " + r.status : (r.error || "no answer")))) }
     function resume(cb) { firstThatExists("resume", ["/UserItems/Resume?userId=" + session.userId + "&Limit=20&MediaTypes=Video&Fields=" + leanFields, "/Users/" + session.userId + "/Items/Resume?Limit=20&MediaTypes=Video&Fields=" + leanFields], r => cb(r.ok ? r.data.Items : [])) }
     function nextUp(cb) { get("/Shows/NextUp?UserId=" + session.userId + "&Limit=20&Fields=" + leanFields, r => cb(r.ok ? r.data.Items : [])) }
     function latest(type, cb) { firstThatExists("latest", ["/Items/Latest?userId=" + session.userId + "&Limit=20&IncludeItemTypes=" + type + "&GroupItems=false&Fields=" + fields, "/Users/" + session.userId + "/Items/Latest?Limit=20&IncludeItemTypes=" + type + "&GroupItems=false&Fields=" + fields], r => cb(r.ok ? r.data : [])) }
-    function items(q, cb) { get("/Items?" + itemsQuery(q), r => cb(r.ok ? { items: r.data.Items, total: r.data.TotalRecordCount === undefined ? r.data.Items.length : r.data.TotalRecordCount } : { items: [], total: 0, error: r.error })) }
+    function items(q, cb) { get("/Items?" + itemsQuery(q), r => cb(r.ok ? { items: r.data.Items, total: r.data.TotalRecordCount === undefined ? r.data.Items.length : r.data.TotalRecordCount } : { items: [], total: 0, error: why(r) })) }
     function item(id, cb) { firstThatExists("item", ["/Items/" + Util.seg(id) + "?userId=" + session.userId, "/Users/" + session.userId + "/Items/" + Util.seg(id)], r => cb(r.ok ? r.data : null, r)) }
     function episodes(seriesId, cb) { get("/Shows/" + Util.seg(seriesId) + "/Episodes?UserId=" + session.userId + "&Fields=Overview,RunTimeTicks", r => cb(r.ok ? r.data.Items : [])) }
     function similar(id, cb) { get("/Items/" + Util.seg(id) + "/Similar?UserId=" + session.userId + "&Limit=12", r => cb(r.ok ? r.data.Items : [])) }
@@ -137,10 +154,37 @@ QtObject {
     function setFavorite(id, on, cb) { call(on ? "POST" : "DELETE", "/UserFavoriteItems/" + Util.seg(id) + "?userId=" + session.userId, null, r => { if (r.status === 404 || r.status === 405) call(on ? "POST" : "DELETE", "/Users/" + session.userId + "/FavoriteItems/" + Util.seg(id), null, x => cb && cb(x.ok)); else if (cb) cb(r.ok) }) }
     function setPlayed(id, on, cb) { call(on ? "POST" : "DELETE", "/UserPlayedItems/" + Util.seg(id) + "?userId=" + session.userId, null, r => { if (r.status === 404 || r.status === 405) call(on ? "POST" : "DELETE", "/Users/" + session.userId + "/PlayedItems/" + Util.seg(id), null, x => cb && cb(x.ok)); else if (cb) cb(r.ok) }) }
 
+    /// The years and age ratings that exist among these titles, for the filter lists.
+    function filterValues(opts, cb) {
+        var p = ["userId=" + session.userId, "IncludeItemTypes=" + opts.types.join(",")]
+        if (opts.parentId) p.push("ParentId=" + opts.parentId)
+        get("/Items/Filters?" + p.join("&"), r => cb(r.ok ? { years: r.data.Years || [], ratings: r.data.OfficialRatings || [] } : { years: [], ratings: [] }))
+    }
+
+    function artists(parentId, start, limit, cb) {
+        get("/Artists/AlbumArtists?userId=" + session.userId + "&ParentId=" + parentId + "&SortBy=SortName&StartIndex=" + start + "&Limit=" + limit,
+            r => cb(r.ok ? { items: r.data.Items, total: r.data.TotalRecordCount } : { items: [], total: 0, error: why(r) }))
+    }
+    function audioUrl(id) { return session.server + "/Audio/" + Util.seg(id) + "/stream?static=true&DeviceId=" + encodeURIComponent(Backend.deviceId) + "&ApiKey=" + encodeURIComponent(session.token) }
+
+    // ----- Live TV -----
+    function channels(cb) { get("/LiveTv/Channels?userId=" + session.userId + "&AddCurrentProgram=true&EnableImages=true", r => cb(r.ok ? r.data.Items : [], why(r))) }
+    function programs(channelId, cb) { get("/LiveTv/Programs?userId=" + session.userId + "&ChannelIds=" + Util.seg(channelId) + "&HasAired=false&SortBy=StartDate&Limit=40&Fields=Overview", r => cb(r.ok ? r.data.Items : [])) }
+    function recordings(cb) { get("/LiveTv/Recordings?userId=" + session.userId + "&Fields=" + leanFields, r => cb(r.ok ? r.data.Items : [])) }
+    function timers(cb) { get("/LiveTv/Timers", r => cb(r.ok ? r.data.Items : [])) }
+    function record(programId, cb) {
+        get("/LiveTv/Timers/Defaults?programId=" + Util.seg(programId), function (d) {
+            if (!d.ok) { cb(false, why(d)); return }
+            call("POST", "/LiveTv/Timers", d.data, r => cb(r.ok, why(r)))
+        })
+    }
+    function cancelTimer(id, cb) { call("DELETE", "/LiveTv/Timers/" + Util.seg(id), null, r => cb(r.ok, why(r))) }
+    function closeLive(liveStreamId) { if (session) call("POST", "/LiveStreams/Close?liveStreamId=" + encodeURIComponent(liveStreamId), null, function () {}) }
+
     function genres(opts, cb) {
         var p = ["userId=" + session.userId, "SortBy=SortName", "SortOrder=Ascending", "IncludeItemTypes=" + ((opts && opts.types) || ["Movie", "Series"]).join(",")]
         if (opts && opts.parentId) p.push("ParentId=" + opts.parentId)
-        get("/Genres?" + p.join("&"), r => cb(r.ok ? r.data.Items.map(g => g.Name) : []))
+        get("/Genres?" + p.join("&"), r => cb(r.ok ? r.data.Items.map(g => g.Name) : [], why(r)))
     }
     /// (Newest first: asking the server for a random sample of a big library is slow.)
     function byGenre(genre, cb) { items({ types: ["Movie", "Series"], genres: [genre], sortBy: "DateCreated", sortOrder: "Descending", limit: 20, lean: true }, r => cb(r.items)) }
@@ -200,23 +244,56 @@ QtObject {
         SubtitleProfiles: ["srt", "subrip", "ass", "ssa", "vtt", "pgssub", "dvdsub", "dvbsub", "sub", "idx", "smi"].map(f => ({ Format: f, Method: "External" }))
     })
 
-    function playback(id, cb) {
+    // The copy to play when the server has several and you didn't choose one (Settings > Preferred version).
+    function pickSource(sources) {
+        var want = Settings.preferredVersion
+        if (want === "server" || sources.length < 2) return sources[0]
+        // by width as much as height: a wide film in 1080p is only 800 or so lines tall
+        var lines = s => { var v = (s.MediaStreams || []).find(m => m.Type === "Video"); return v ? Math.max(v.Height || 0, Math.round((v.Width || 0) * 9 / 16)) : 0 }
+        var sorted = sources.slice().sort((a, b) => lines(b) - lines(a))
+        if (want === "highest") return sorted[0]
+        return sorted.find(s => lines(s) <= Number(want) * 1.02) || sorted[sorted.length - 1]
+    }
+    // Subtitle files kept beside the video aren't inside the stream, so the player is given each one's address.
+    function sidecars(id, src) {
+        return (src.MediaStreams || []).filter(m => m.Type === "Subtitle" && m.IsExternal).map(function (m) {
+            var path = m.DeliveryUrl || "/Videos/" + Util.seg(id) + "/" + Util.seg(src.Id) + "/Subtitles/" + m.Index + "/0/Stream." + (m.Codec === "subrip" ? "srt" : (m.Codec || "srt"))
+            var url = /^https?:/i.test(path) ? path : session.server + path
+            if (!/[?&](api_?key)=/i.test(url)) url += (url.indexOf("?") < 0 ? "?" : "&") + "ApiKey=" + encodeURIComponent(session.token)
+            return { index: m.Index, url: url, title: m.Title || m.DisplayTitle || "Subtitles", lang: m.Language || "" }
+        })
+    }
+    // ---- finding subtitles through the server (needs a subtitle plugin there) ----
+    function searchSubtitles(id, lang, cb) { get("/Items/" + Util.seg(id) + "/RemoteSearch/Subtitles/" + Util.seg(lang), r => cb(r.ok ? r.data : [], why(r))) }
+    function downloadSubtitle(id, subtitleId, cb) { call("POST", "/Items/" + Util.seg(id) + "/RemoteSearch/Subtitles/" + Util.seg(subtitleId), null, r => cb(r.ok, why(r))) }
+
+    // A channel that the server can't hand over as it is may be repackaged by it; nothing else is ever converted.
+    function liveProfile() {
+        return Object.assign({}, deviceProfile, { TranscodingProfiles: [{ Type: "Video", Protocol: "hls", Container: "ts", VideoCodec: "h264,hevc,mpeg2video", AudioCodec: "aac,ac3,mp3", Context: "Streaming" }] })
+    }
+    function playback(id, cb, sourceId, live) {
+        // a downloaded copy plays from disk, with no need to ask the server anything
+        var kept = !sourceId && Downloads.ready(id)
+        if (kept) { Qt.callLater(cb, { url: kept.file, source: { Id: id, RunTimeTicks: kept.item.RunTimeTicks, MediaStreams: [] }, playSessionId: "offline", subtitles: [], live: false, liveStreamId: "", offline: true }); return }
         call("POST", "/Items/" + Util.seg(id) + "/PlaybackInfo", {
-            UserId: session.userId, DeviceProfile: deviceProfile, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: false,
-            AutoOpenLiveStream: false
+            UserId: session.userId, DeviceProfile: live ? liveProfile() : deviceProfile, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: !!live,
+            AutoOpenLiveStream: !!live, MediaSourceId: sourceId || undefined
         }, function (r) {
-            var src = r.ok && r.data.MediaSources && r.data.MediaSources[0]
+            var sources = r.ok && r.data.MediaSources ? r.data.MediaSources : []
+            var src = sources.find(s => s.Id === sourceId) || pickSource(sources)
             if (!src) { cb({ error: r.ok ? "The server has nothing to play for this title." : "Couldn't ask the server how to play this (" + (r.status || r.error) + ")." }); return }
             var sid = r.data.PlaySessionId || ""
             var url = session.server + "/Videos/" + Util.seg(id) + "/stream?static=true&MediaSourceId=" + encodeURIComponent(src.Id) + "&PlaySessionId=" + encodeURIComponent(sid) +
                       "&DeviceId=" + encodeURIComponent(Backend.deviceId) + (src.ETag ? "&Tag=" + encodeURIComponent(src.ETag) : "") + "&ApiKey=" + encodeURIComponent(session.token)
-            cb({ url: url, source: src, playSessionId: sid })
+            if (live && src.LiveStreamId) url += "&LiveStreamId=" + encodeURIComponent(src.LiveStreamId)
+            if (live && !src.SupportsDirectPlay && !src.SupportsDirectStream && src.TranscodingUrl) url = session.server + src.TranscodingUrl
+            cb({ url: url, source: src, playSessionId: sid, subtitles: sidecars(id, src), live: !!live, liveStreamId: src.LiveStreamId || "" })
         })
     }
 
     function report(kind, id, plan, seconds, paused, done) {
         call("POST", "/Sessions/Playing" + (kind === "Playing" ? "" : "/" + kind), {
-            ItemId: id, MediaSourceId: plan.source.Id, PlaySessionId: plan.playSessionId, PositionTicks: Math.floor(seconds * 1e7), IsPaused: paused, PlayMethod: "DirectPlay"
-        }, function () { if (done) done() })
+            ItemId: id, MediaSourceId: plan.source.Id, LiveStreamId: plan.liveStreamId || undefined, PlaySessionId: plan.playSessionId, PositionTicks: Math.floor(seconds * 1e7), IsPaused: paused, PlayMethod: "DirectPlay", CanSeek: true
+        }, function (r) { if (done) done(r.ok) })
     }
 }

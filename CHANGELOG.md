@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- A "Trailer" button on a title that has one; it opens in your web browser.
+- When the server holds a title in more than one version (say 1080p and 4K), a list beside Play chooses which one.
+- The audio track or subtitles you pick while watching are used for the next episode of the same show too (until the app is
+  closed).
+- Subtitle delay, audio delay and "Zoom to fill the screen" in the player's audio and settings pop-ups. Keys: Z / X move the
+  subtitles earlier or later, A zooms. They apply to the title you are watching.
+- Chapters: marks on the seek bar, the chapter's name when you point at it, and "," / "." to jump to the previous or next one.
+- "Mark season watched" (or unwatched) on a show's page.
+- "Play all" and "Shuffle" for shows and collections, and "Play season".
+- A queue: "Add to queue" on a title's page; right-click (or hold) any card for Play, Shuffle, "Play next", "Add to queue",
+  watched and My List. The player's pop-ups list what is queued.
+- Settings > Preferred version: highest resolution, up to 1080p or up to 720p, when the server has several copies.
+- Playback information on the video (I, or the settings pop-up): codec, size, bitrate, decoding and dropped frames.
+- A sleep timer: 15 to 90 minutes, or the end of the video.
+- Sound: send Dolby and DTS to a receiver, night mode, and a choice of output device.
+- Subtitles: position, lettering, and searching and downloading through the server (it needs a subtitle plugin).
+- Search finds episodes.
+- Grids can be filtered by decade, age rating and picture quality, and have an A–Z bar when sorted by name.
+- Watched ticks and progress bars on posters, updated as soon as you stop a video.
+- The arrow keys (or a remote's direction pad) move around every page, and Enter opens what is highlighted.
+- Several servers and accounts: "Switch profile" keeps you signed in, and the sign-in screen lists everyone on this computer.
+- Music libraries: albums, artists and songs, with a player bar that keeps going while you browse.
+- Live TV: what is on each channel, a guide with recording and cancelling, and your recordings.
+- Downloads: keep films and episodes (or a whole season) on the computer and play them without the server. Where you got to
+  is sent to the server later. The server has to allow your account to download.
+- Genres, Libraries and New & Popular say what went wrong, with "Try again", when the server doesn't answer properly.
+
+### Fixed
+- Closing the window during a video now tells the server where you got to first.
+- A video no longer starts paused because the last one was paused when you left it.
+- The desktop media widget's "show the app" button no longer breaks page navigation.
+- Subtitle files kept beside a video on the server (.srt and the like) now show up in the player.
+
 ## 1.0.13 (2026-12-20)
 
 ### Fixed

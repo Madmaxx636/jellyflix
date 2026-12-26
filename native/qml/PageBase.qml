@@ -12,7 +12,7 @@ Flickable {
     readonly property real side: framed ? Math.max(14, width * 0.04) : 0
     property real vh: height
     contentWidth: width
-    contentHeight: col.height + (framed ? 70 : 0)
+    contentHeight: col.height + (framed ? 70 : 0) + (Music.active ? 80 : 0)
     boundsBehavior: Flickable.StopAtBounds
     clip: true
     flickableDirection: Flickable.VerticalFlick

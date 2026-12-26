@@ -16,6 +16,9 @@ Button {
     property bool upper: Theme.hbo
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
+    activeFocusOnTab: true
+    Keys.onReturnPressed: b.clicked()
+    Keys.onEnterPressed: b.clicked()
     implicitHeight: round ? (Nav.touch ? 50 : 44) : (small ? (Nav.touch ? 40 : 32) : (Nav.touch ? 48 : 42))
     implicitWidth: round ? (Nav.touch ? 50 : 44) : row.implicitWidth + (small ? 24 : (Nav.touch ? 52 : 44))
     readonly property color fg: round && on ? Theme.onAccent : (primary ? (accentFill ? Theme.onAccent : Theme.primaryFg) : "white")

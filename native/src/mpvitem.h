@@ -50,6 +50,9 @@ public:
     Q_INVOKABLE void setSubtitleTrack(int id); // 0 turns subtitles off
     Q_INVOKABLE void setSpeed(double speed);
     Q_INVOKABLE void setOption(const QString &name, const QString &value);
+    Q_INVOKABLE QString info(const QString &name) const;          // an mpv property as text, "" when it has none
+    Q_INVOKABLE QVariantList audioDevices() const;                // [{name, description}]
+    Q_INVOKABLE void addSubtitle(const QString &url, const QString &title, const QString &lang, bool select);
 
 signals:
     void positionChanged();

@@ -23,12 +23,17 @@ each look is modelled on.
 **Browse**
 - Home: a banner, Continue Watching, Next Up, your list, recommendations ("Because you watched…", "Directed by…",
   "Starring…"), top rated, recently added, and genre rows.
-- Libraries: every video library as a tile, plus collections. Each library can be filtered by genre and watched state,
-  sorted (name, recently added, release date, rating, shuffle) and scrolls endlessly. Your choices are kept in the
-  address, so Back and reload behave.
+- Libraries: every library as a tile, plus collections. Video libraries can be filtered by genre, watched state, decade,
+  age rating and picture quality, sorted (name, recently added, release date, rating, shuffle), jumped through from A to Z,
+  and scroll endlessly. Right-click or hold a poster to play, queue, download or mark it.
 - Movies, TV, Genres, a page per genre (with a Movies / Shows switch), Collections, New & Popular, and People
   (everything in your library with one actor or director).
-- Search across movies, shows and people, with filter chips, recent searches and suggestions.
+- Search across movies, shows, episodes and people, with filter chips, recent searches and suggestions.
+- Music libraries (albums, artists, songs) with a player bar that keeps going while you browse.
+- Live TV: what is on now, a guide with recording, and your recordings.
+- Downloads: films, episodes or whole seasons kept on the computer, playable without the server (if the server lets your
+  account download). Subtitle files kept beside a video are not downloaded with it.
+- Watch together (Jellyfin SyncPlay), and remote control from the Jellyfin app on a phone or another client.
 
 **Your list and watched state**
 - A + button on every card, banner and title page saves it to your list (Jellyfin's favourites). It has its own page and
@@ -37,37 +42,41 @@ each look is modelled on.
 
 **Title pages**
 - Description, genres (links), cast and crew with photos, studio, available audio and subtitle languages, trailer
-  button, extras, "More like this", and for shows a season menu with episode thumbnails and progress.
+  button, extras, "More like this", a version choice when there are several, Download and Add to queue, and for shows and
+  collections Play all, Shuffle and a season menu with episode thumbnails, progress and "Mark season watched".
 
 **Player**
 - Each look has its own: where the title, the clocks and the controls sit, what the pop-ups look like and what they are
   called (see the table below). All of them offer the same things:
-- Audio track and subtitle choice, quality (Auto, 1080p, 720p, 480p), speed, an episode list, a scrub bar with intro and
+- Audio track and subtitle choice (remembered for the rest of a show), subtitle search and download, subtitle and audio
+  delay, zoom to fill, chapters, a play queue, a sleep timer, playback information, night mode, speed, an episode list, a scrub bar with intro and
   credits marked, Skip Intro (a button, or automatic), a "Next episode" card with a countdown and autoplay, and resume
   from where you stopped. Progress is reported back to Jellyfin so Continue Watching stays right.
 - Keys: Space or K play/pause, ←/→ or J/L ±10 s, ↑/↓ volume, M mute, F full screen, C subtitles on/off, N next episode,
-  Page Up / Page Down ±1 minute, Home back to the start, Esc closes a menu, leaves full screen, then goes back.
+  Page Up / Page Down ±1 minute, Home back to the start, , and . for the previous and next chapter, Z / X subtitle
+  delay, A zoom to fill, I playback information, Esc closes a menu, leaves full screen, then goes back.
 - A refused or failing stream says so, with a Back button. Media keys
   and the system's "now playing" show and control the title. On Windows, and on Linux desktops with a screen saver service
   (KDE Plasma, GNOME and most others), the screen stays on while a video plays (the display, screen saver and lock screen
   wait) and is let go when you pause or leave.
 
 **Settings**
-- Playback: autoplay next episode, skip intros, preferred audio language, subtitles (off, only when the audio isn't your
-  language, always) and their language, streaming quality, default speed.
+- Playback: autoplay next episode, skip intros, preferred version and audio language, subtitles (when, language, size,
+  colour, position, lettering), sound output and receiver passthrough, remote control, default speed.
 - Appearance: the look, poster size, featured banner, carousel rotation, reduced motion.
 - Home screen: which rows to show and how many genre rows.
 - Account: who you are and which server; switch profile, sign out, reset settings.
 
 **Profiles**
 - If the server lists its users, the sign-in screen shows them as a "Who's watching?" picker.
+- "Switch profile" keeps you signed in: everyone signed in on this computer, on any server, is one click away.
 
 **Everyday behaviour**
 - Back and Forward (buttons in the top bar, Alt+Left / Alt+Right, or a mouse's side buttons) walk through every page you opened; Home
   (Alt+Home) goes to the start. Back returns to where you were, with a grid's loaded titles and scroll position intact. Pages show placeholders while
   loading and a "Try again" message when something fails. If the server ends your session you are signed out with the
   reason shown.
-- Everything can be reached from the keyboard (a "Skip to content" link, visible focus, Esc closes menus).
+- Everything can be reached from the keyboard: the arrow keys or Tab move around, Enter opens, Esc goes back.
 - The window remembers its size and place, and starting the app twice brings the open window forward.
 - Touch screens: touching the screen switches to touch controls by itself (bigger buttons, cards that show their buttons
   without hovering, swipeable rows and banner) and moving a mouse switches back. In the player a tap shows or hides the
@@ -102,31 +111,18 @@ The app signs in with the standard `Authorization: MediaBrowser …` header and 
 Newer routes (`/UserViews`, `/UserItems/Resume`, `/Items/Latest`, `/Items/{id}`, `/UserFavoriteItems`,
 `/UserPlayedItems`) are tried first and the older `/Users/{id}/…` ones are used when a server doesn't know them.
 
-- Netflix's player has no quality picker, as on the real one; set the quality in Settings. The other looks have it in
-  the player's Settings pop-up.
 - The seek bar shows a preview picture when you point at it, if the library has made them (Jellyfin 10.9 and later,
   "Trickplay" in the library settings).
 - The window can be as small as 420 px wide, so it fits half a screen; the player and the pages rearrange themselves.
 - Skipping intros and credits needs the markers Jellyfin keeps as media segments (10.10 and later).
-- Playback: the app asks its own video engine which codecs it can decode and tells Jellyfin, so a file that fits is played as
-  it is (seeking is instant), and what fits depends on the computer (HEVC and AV1 usually work where the hardware or system
-  supports them). By default the app never has the server convert (re-encode) anything: a file it can't play is offered to
-  another player on the computer (mpv or VLC, if installed) as the file itself, or can be converted once, from the message.
-  Settings > Playback turns converting back on for files that need it, in which case the server makes an HLS stream, copying
-  whatever it can. Choosing another audio track, a picture subtitle or a quality asks for a new stream and carries on from
-  the same spot. (Only checked against test servers so far, not a real library: whether a real server will copy a stream
-  into HLS when told not to convert is worth watching.)
-- Formats the built-in engine can't decode, such as AC3, E-AC3, DTS and TrueHD audio in most builds: either open the file in
-  mpv or VLC, or swap the engine's decoder library for a fuller one. The app looks at what the engine can play every time it
-  starts, so a fuller library is picked up with no change to the app: replace `ffmpeg.dll` (Windows), `libffmpeg.so` (Linux)
-  or `libffmpeg.dylib` (macOS, inside the app's Frameworks folder) with a build of Electron's decoder that includes the extra
-  codecs. This project doesn't ship one: such builds carry patent and licence conditions of their own, and have to match the
-  Electron version (see the version in Settings > About).
-- Text subtitles are shown by the player; picture subtitles (PGS, VobSub) are burned in by the server.
+- Every file is played as it is by mpv, whatever its video, audio or subtitle format; the server never converts anything
+  (except that a Live TV channel may be repackaged by the server if it can't be handed over directly).
 - A server with a certificate it made itself: the first time, the app shows the certificate and asks whether to trust
   that server. The choice is remembered for that exact certificate (a changed one is asked about again), and Settings > About
   can forget it.
-- Only video libraries are browsable (music, books and live TV are hidden).
+- Books and photo libraries are hidden.
+- Music, Live TV, downloads, watch together and remote control have only been checked against the test server, not a real
+  one.
 
 ## Android and Google TV
 

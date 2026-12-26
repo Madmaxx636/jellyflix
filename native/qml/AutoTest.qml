@@ -113,7 +113,7 @@ Item {
             check("home: it has recently added movies and shows", h.movies.length > 0 && h.shows.length > 0, h.movies.length + " movies, " + h.shows.length + " shows")
             check("home: it has Continue Watching", h.resume.length > 0, h.resume.length + " titles")
             check("home: it has a banner", h.heroItems.length > 0, h.heroItems.length + " slides")
-            check("home: it lists the libraries and hides Music", h.views.length > 0 && !h.views.some(v => v.CollectionType === "music"), h.views.map(v => v.Name).join(", "))
+            check("home: it lists the libraries, music included", h.views.some(v => v.CollectionType === "music"), h.views.map(v => v.Name).join(", "))
             // every tile carries its name, with touch controls off and on (a tile's picture may still be loading)
             var tiles = findCards(app.uiItem, []).filter(c => c.item)
             var tilesOff = tiles.length > 0 && tiles.every(c => c.nameShown)
@@ -157,6 +157,9 @@ Item {
             var d = page("details")
             check("details: it shows the title", d.data.Name === movie.Name, d.data.Name)
             check("details: it has tabs in a look that has them, and a play button", d.playTarget !== null, Theme.lookId)
+            check("details: a trailer button when the title has a trailer", (d.trailer !== "") === !!(d.data.RemoteTrailers && d.data.RemoteTrailers.length), d.trailer)
+            check("details: a title with two versions lets you choose", d.versions.length === 2, d.versions.map(v => v.Name).join(", "))
+            d.version = "ms2"
             // opening the player and leaving at once must not leave a video loading behind the page
             Nav.play(d.data, {})
             app.playerPage.leave()
@@ -167,11 +170,35 @@ Item {
         })
     }
     function play(movie) {
-        Nav.play(movie, {})
+        Nav.play(movie, { sourceId: "ms2" })
         until("player: it starts playing the file as it is, with mpv", () => app.playerPage.active && app.playerPage.plan !== null && app.videoItem.position > 1.5, function () {
             check("player: the file is asked for as it is (no conversion)", /\/Videos\/[^/]+\/stream\?static=true/.test(app.playerPage.plan.url) && app.playerPage.plan.url.indexOf("master.m3u8") < 0, app.playerPage.plan.url.replace(/ApiKey=[^&]+/, "ApiKey=…"))
             check("player: the length is known", app.videoItem.duration > 8, app.videoItem.duration + " s")
             check("player: it finds the audio track", app.playerPage.tracksOf("audio").length > 0, JSON.stringify(app.videoItem.tracks.map(t => t.type + ":" + t.codec)))
+            check("player: the version you chose is the one played", app.playerPage.plan.source.Id === "ms2" && app.playerPage.plan.url.indexOf("MediaSourceId=ms2") > 0, app.playerPage.plan.source.Id)
+            var copies = [{ Id: "a", MediaStreams: [{ Type: "Video", Width: 1280, Height: 720 }] }, { Id: "b", MediaStreams: [{ Type: "Video", Width: 3840, Height: 1600 }] }, { Id: "c", MediaStreams: [{ Type: "Video", Width: 1920, Height: 800 }] }]
+            var was = Settings.preferredVersion, picks = ["server", "highest", "1080", "720"].map(w => { Settings.preferredVersion = w; return Api.pickSource(copies).Id })
+            Settings.preferredVersion = was
+            check("player: your preferred version is the one picked", picks.join("") === "abca", picks.join(""))
+            app.playerPage.readStats()
+            check("player: playback information reads the file", app.playerPage.stats[0][1].indexOf("640×360") >= 0, app.playerPage.stats[0][1])
+            app.playerPage.setSleep(15); var armed = app.playerPage.sleepMinutes === 15
+            app.playerPage.sleepNow()
+            check("player: the sleep timer can be set and fires once", armed && app.playerPage.sleepMinutes === 0)
+            until("player: the sleep timer pauses the video", () => app.videoItem.paused, function () { app.videoItem.paused = false })
+            check("player: a sound output can be chosen from the devices found", app.videoItem.audioDevices().length > 0, app.videoItem.audioDevices().length + " devices")
+            check("player: a subtitle file beside the video is loaded", app.playerPage.plan.subtitles.length === 1 && app.playerPage.tracksOf("sub").some(t => t.external), app.playerPage.tracksOf("sub").length + " subtitle tracks")
+            app.playerPage.findSubtitles()
+            until("player: subtitles can be searched for through the server", () => app.playerPage.found.length === 2, function () {
+                app.playerPage.getSubtitle(app.playerPage.found[0])
+                until("player: a downloaded subtitle is added while playing", () => app.playerPage.searchNote === "Added." && app.playerPage.tracksOf("sub").filter(t => t.external).length === 2, function () {})
+            })
+            check("player: chapters are read", app.playerPage.chapters.length === 3, app.playerPage.chapters.map(c => c.name).join(", "))
+            app.playerPage.nudgeSubtitles(0.1); app.playerPage.nudgeSubtitles(0.1); app.playerPage.toggleFill()
+            check("player: subtitle delay and zoom can be changed for this file", app.playerPage.subDelay === 0.2 && app.playerPage.zoomFill, app.playerPage.subDelay + " s")
+            app.playerPage.chooseSubtitle(null)
+            var two = [{ lang: "eng", title: "Full" }, { lang: "eng", title: "SDH" }]
+            check("player: your subtitle choice is kept for the next episode", app.playerPage.choices[app.playerPage.choiceKey].sub === null && app.playerPage.likeChoice(two, { lang: "eng", title: "SDH" }).title === "SDH" && app.playerPage.likeChoice(two, { lang: "fre", title: "" }) === undefined)
             check("player: the intro and credits markers are read", app.playerPage.segments.length > 0, app.playerPage.segments.length + " markers")
             check("screen: it is kept on while a video plays", MediaSession.keepAwake)
             app.videoItem.paused = true
@@ -179,6 +206,8 @@ Item {
                 check("screen: it is let go of when the video is paused", !MediaSession.keepAwake)
                 app.videoItem.seek(5)
                 until("player: seeking works", () => Math.abs(app.videoItem.position - 5) < 1.5, function () {
+                    app.playerPage.jumpChapter(1)
+                    until("player: skipping to the next chapter works", () => Math.abs(app.videoItem.position - 8) < 1.5, function () {
                     app.videoItem.paused = false
                     until("screen: it is kept on again when the video plays on", () => MediaSession.keepAwake, function () {
                         // the end card and the error screen are not a picture that is moving: the screen may sleep there
@@ -196,11 +225,261 @@ Item {
                         until("player: what was watched is reported, so lists can refresh", () => reported, function () { check("player: the pages are told when progress was reported", reported) }, 5000)
                         check("player: leaving closes it", !app.playerPage.active)
                         check("screen: it is let go of when the player closes", !MediaSession.keepAwake)
-                        browse()
+                        season()
                     })
+                })
                 })
             })
         }, 25000)
+    }
+    function season() {
+        Api.items({ types: ["Series"], limit: 1, lean: true }, function (r) {
+            var show = r.items[0]
+            Nav.openTitle(show)
+            until("season: a show's page lists its episodes", () => page("details") && page("details").data !== null && page("details").data.Id === show.Id && page("details").seasonEpisodes.length > 0, function () {
+                var d = page("details"), n = d.season
+                d.markSeason()
+                check("season: marking it watched ticks every episode at once", d.seasonSeen)
+                later(700, function () {
+                    Api.episodes(show.Id, function (list) {
+                        var mine = list.filter(e => (e.ParentIndexNumber || 0) === n)
+                        check("season: the server has them watched too", mine.length > 0 && mine.every(e => e.UserData.Played), mine.length + " episodes")
+                        Nav.back()
+                        queueing(show)
+                    })
+                })
+            })
+        })
+    }
+    function queueing(show) {
+        Queue.clear()
+        Api.episodes(show.Id, function (eps) {
+            Queue.playAll(show, false)
+            until("queue: Play all starts the first video and lines up the rest", () => app.playerPage.active && app.playerPage.plan !== null && Queue.list.length === eps.length - 1, function () {
+                check("queue: the next one comes from the list", app.playerPage.upNext !== null && app.playerPage.upNext.Id === eps[1].Id, Queue.list.length + " waiting")
+                app.playerPage.playNext()
+                until("queue: Next plays it", () => app.playerPage.plan !== null && app.playerPage.item.Id === eps[1].Id, function () {
+                    app.playerPage.leave()
+                    check("queue: leaving a Play all empties it", Queue.list.length === 0)
+                    Queue.add([eps[2]]); Queue.addNext([eps[3]])
+                    check("queue: Play next goes in front of what is queued", Queue.list.length === 2 && Queue.list[0].Id === eps[3].Id)
+                    Queue.clear()
+                    var menu = Qt.createQmlObject('import Jellyflix; CardMenu {}', app.contentItem)
+                    menu.forItem = eps[4]; menu.popup()
+                    check("queue: right-clicking a card gives its menu", menu.visible && menu.count === 7, menu.count + " entries")
+                    menu.actionAt(4).trigger(); menu.close()
+                    check("queue: the menu's Add to queue adds it", Queue.list.length === 1 && Queue.list[0].Id === eps[4].Id)
+                    Queue.clear(); menu.destroy()
+                    Queue.expand({ Type: "Series", Id: show.Id }, function (videos) {
+                        check("queue: shuffling keeps every video", Queue.shuffled(videos).map(v => v.Id).sort().join() === videos.map(v => v.Id).sort().join(), videos.length + " videos")
+                        closing()
+                    })
+                })
+            })
+        })
+    }
+    // closing the window during a video reports the position before the app goes
+    function closing() {
+        Api.items({ types: ["Movie"], sortBy: "SortName", limit: 1, lean: true }, function (r) {
+            var movie = r.items[0], gone = false, real = app.quitNow
+            Nav.play(movie, { start: 3 })
+            until("close: a video is playing", () => app.playerPage.plan !== null && app.videoItem.position > 3.5, function () {
+                app.quitNow = function () { gone = true }
+                app.close()
+                until("close: the app goes once the position is reported", () => gone, function () {
+                    Backend.request("GET", Api.session.server + "/__state?id=" + movie.Id, "", "", function (s) {
+                        check("close: the server knows where you were", s.ok && s.data.stoppedAt > 3e7, JSON.stringify(s.data))
+                        app.quitting = false; app.quitNow = real
+                        loadErrors()
+                    })
+                }, 5000)
+            })
+        })
+    }
+    function loadErrors() {
+        Backend.request("GET", Api.session.server + "/__fail?match=/Genres&status=500", "", "", function () {
+            Nav.navigate("genres", {})
+            until("errors: a page the server can't fill says so", () => page("genres") && page("genres").loaded, function () {
+                check("errors: with the reason", page("genres").error.indexOf("500") >= 0, page("genres").error)
+                Backend.request("GET", Api.session.server + "/__fail?match=/Genres", "", "", function () {
+                    Nav.reload()
+                    until("errors: Try again loads it", () => page("genres") && page("genres").names.length > 0, function () { finding() })
+                })
+            })
+        })
+    }
+    function finding() {
+        Nav.navigate("search", {})
+        until("search: the search page opens", () => page("search"), function () {
+            page("search").q = "the"
+            until("search: it finds episodes too", () => page("search") && page("search").settled && page("search").episodes.length > 0, function () {
+                Nav.navigate("movies", {})
+                until("filters: the movies page has years and ratings to choose from", () => page("browse") && page("browse").total > 0 && page("browse").decades.length > 1 && page("browse").values.ratings.length > 1, function () {
+                    var b = page("browse"), all = b.total
+                    b.rating = "R"; b.decade = b.decades[0]; b.reload()
+                    until("filters: rating and years narrow the list", () => !b.loading && b.total >= 0 && b.total < all && b.items.every(i => i.OfficialRating === "R" && Math.floor(i.ProductionYear / 10) * 10 === Number(b.decade)), function () {
+                        b.rating = ""; b.decade = ""; b.letter = "S"; b.reload()
+                        until("filters: a letter jumps to names starting with it", () => !b.loading && b.items.length > 0 && b.items.every(i => i.Name.charAt(0) === "S"), function () { arrows() })
+                    })
+                })
+            })
+        })
+    }
+    // the arrow keys reach things on a page, and Enter opens them
+    function arrows() {
+        Nav.navigate("genres", {})
+        until("keys: a page of tiles", () => page("genres") && page("genres").names.length > 1, function () {
+            later(400, function () {
+                app.reclaimFocus()
+                app.moveFocus("down")
+                var first = app.activeFocusItem
+                app.moveFocus("right")
+                var second = app.activeFocusItem
+                check("keys: the arrows move between things on the page", first && second && first !== second, "" + first + " → " + second)
+                app.moveFocus("left")
+                check("keys: and back again", app.activeFocusItem === first)
+                second.forceActiveFocus(); second.clicked(null)
+                until("keys: Enter opens what has the focus", () => page("browse") !== null, function () { accounts() })
+            })
+        })
+    }
+    function accounts() {
+        var me = Api.session
+        check("accounts: signing in remembers the account", Api.accounts.length === 1 && Api.accounts[0].userId === me.userId)
+        Nav.navigate("switch", {})
+        until("accounts: switching shows the sign-in page without signing out", () => !app.signedIn && Api.session === null && Api.accounts.length === 1, function () {
+            app.loginPage.use(Api.accounts[0])
+            until("accounts: one click signs back in", () => app.signedIn && Api.session !== null && page("home") && page("home").anyRows, function () {
+                check("accounts: with the same sign-in", Api.session.token === me.token)
+                music()
+            })
+        })
+    }
+    function music() {
+        Nav.navigate("library", { view: { Id: "lib-music", Name: "Music", CollectionType: "music" } })
+        until("music: a music library lists its albums", () => page("music") && page("music").items.length === 6, function () {
+            page("music").tab = "artists"; page("music").reload()
+            until("music: and its artists", () => page("music").items.length === 3 && page("music").items[0].Type === "MusicArtist", function () {
+                Nav.navigate("album", { id: "al0-1", name: "The Mockers Vol. 1" })
+                until("music: an album lists its songs", () => page("album") && page("album").tracks.length === 4, function () {
+                    Music.play(page("album").tracks, 0, false)
+                    until("music: a song plays", () => Music.playing && app.videoItem.position > 0.5 && app.videoItem.duration > 10, function () {
+                        Nav.navigate("home", {})
+                        until("music: it keeps playing while you browse", () => page("home") && Music.playing && !app.playerPage.active, function () {
+                            app.videoItem.seek(11.5)
+                            until("music: the next song follows on its own", () => Music.index === 1, function () {
+                                Music.toggle()
+                                until("music: pause works", () => app.videoItem.paused, function () {
+                                    Music.stop()
+                                    check("music: stopping clears it", !Music.active)
+                                    liveTv()
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+    function liveTv() {
+        Nav.navigate("library", { view: { Id: "lib-livetv", Name: "Live TV", CollectionType: "livetv" } })
+        until("live tv: the channels and what is on are listed", () => page("livetv") && page("livetv").channels.length === 2 && page("livetv").programs.length === 3 && page("livetv").recordings.length === 1, function () {
+            var t = page("livetv")
+            t.record(t.programs[1])
+            until("live tv: a programme can be set to record", () => t.timerFor(t.programs[1]) !== undefined, function () {
+                t.cancel(t.timerFor(t.programs[1]))
+                until("live tv: and cancelled", () => t.timers.length === 0, function () {
+                    Nav.openTitle(t.channels[0])
+                    until("live tv: a channel plays", () => app.playerPage.live && app.videoItem.position > 0.5, function () {
+                        check("live tv: with no length or seek bar", app.playerPage.duration === 0 && app.playerPage.plan.url.indexOf("LiveStreamId=ls1") > 0)
+                        app.playerPage.leave()
+                        later(700, function () {
+                            Backend.request("GET", Api.session.server + "/__state", "", "", function (s) {
+                                check("live tv: leaving closes the channel on the server", s.ok && s.data.live.opened === 1 && s.data.live.closed === 1, JSON.stringify(s.data.live))
+                                downloads()
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+    function downloads() {
+        Api.items({ types: ["Movie"], sortBy: "SortName", start: 1, limit: 1 }, function (r) {
+            var movie = r.items[0]
+            Downloads.add([movie])
+            until("downloads: a film is saved to this computer", () => Downloads.ready(movie.Id) !== null, function () {
+                var file = Downloads.ready(movie.Id).file
+                Nav.navigate("downloads", {})
+                until("downloads: and listed", () => page("downloads") && page("downloads").entries.length === 1, function () {
+                    Backend.request("GET", Api.session.server + "/__fail?match=&status=500", "", "", function () {
+                        Nav.play(movie, {})
+                        until("downloads: it plays from disk when the server is not answering", () => app.playerPage.plan !== null && app.playerPage.plan.url === file && app.videoItem.position > 1, function () {
+                            app.playerPage.leave()
+                            later(700, function () {
+                                check("downloads: where you got to is kept for the server", Downloads.entry(movie.Id).unsent === true)
+                                Backend.request("GET", Api.session.server + "/__fail?match=", "", "", function () {
+                                    Downloads.sendUnsent()
+                                    until("downloads: and sent once it answers", () => Downloads.entry(movie.Id).unsent === false, function () {
+                                        Downloads.remove(Downloads.entry(movie.Id))
+                                        check("downloads: deleting removes the file", Downloads.mine().length === 0 && !Backend.fileExists(file))
+                                        remoteControl()
+                                    })
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+    function remoteState(cb) { Backend.request("GET", Api.session.server + "/__remote", "", "", r => cb(r.data)) }
+    function push(type, data) { Backend.request("GET", Api.session.server + "/__push?message=" + encodeURIComponent(JSON.stringify({ MessageType: type, Data: data })), "", "", function () {}) }
+    function remoteControl() {
+        Api.items({ types: ["Movie"], sortBy: "SortName", start: 2, limit: 1 }, function (r) {
+            var movie = r.items[0]
+            until("remote: the live connection to the server is up", () => Remote.connected, function () {
+                later(500, function () {
+                    remoteState(s => check("remote: the server is told this app can be controlled", s.capabilities && s.capabilities.SupportsMediaControl === true && s.sockets >= 1, s.sockets + " connection(s)"))
+                    push("Play", { ItemIds: [movie.Id], PlayCommand: "PlayNow", StartPositionTicks: 20000000 })
+                    until("remote: another device can start a film here", () => app.playerPage.active && app.videoItem.position > 2.3, function () {
+                        push("Playstate", { Command: "Pause" })
+                        until("remote: and pause it", () => app.videoItem.paused, function () {
+                            push("Playstate", { Command: "Seek", SeekPositionTicks: 80000000 })
+                            until("remote: and seek", () => Math.abs(app.videoItem.position - 8) < 1, function () {
+                                push("GeneralCommand", { Name: "SetVolume", Arguments: { Volume: "40" } })
+                                until("remote: and set the volume", () => app.videoItem.volume === 40, function () {
+                                    push("Playstate", { Command: "Stop" })
+                                    until("remote: and stop", () => !app.playerPage.active, function () { app.videoItem.volume = 100; together(movie) })
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+    function together(movie) {
+        Sync.create("Test group")
+        until("together: starting a group joins it", () => Sync.active && Sync.groupName === "Test group", function () {
+            Nav.play(movie, { start: 1 })
+            until("together: playing asks the server, then starts for everyone", () => app.playerPage.active && !app.videoItem.paused && app.videoItem.position > 1.5, function () {
+                app.playerPage.toggle()
+                until("together: pause is agreed with the server", () => app.videoItem.paused && Math.abs(app.videoItem.position - 3) < 1, function () {
+                    app.playerPage.seekTo(6)
+                    until("together: so is skipping, and it resumes when everyone is there", () => !app.videoItem.paused && app.videoItem.position > 6, function () {
+                        remoteState(function (s) {
+                            var asked = s.sync.map(x => x.what)
+                            check("together: the server is told when this computer is ready", asked.indexOf("SetNewQueue") >= 0 && asked.indexOf("Ready") >= 0 && asked.indexOf("Seek") >= 0, asked.join(", "))
+                            Sync.leave()
+                            app.playerPage.leave()
+                            check("together: leaving the group", !Sync.active)
+                            browse()
+                        })
+                    })
+                })
+            })
+        })
     }
     function browse() {
         Nav.navigate("movies", {})

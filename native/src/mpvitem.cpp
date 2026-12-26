@@ -179,6 +179,25 @@ void MpvItem::setSubtitleTrack(int id) { command({"set", "sid", id > 0 ? QString
 void MpvItem::setSpeed(double speed) { command({"set", "speed", QString::number(speed)}); }
 void MpvItem::setOption(const QString &name, const QString &value) { mpv_set_property_string(m_mpv, name.toUtf8().constData(), value.toUtf8().constData()); }
 
+QString MpvItem::info(const QString &name) const {
+    char *value = mpv_get_property_string(m_mpv, name.toUtf8().constData());
+    const QString out = QString::fromUtf8(value ? value : "");
+    mpv_free(value);
+    return out;
+}
+
+QVariantList MpvItem::audioDevices() const {
+    mpv_node node;
+    if (mpv_get_property(m_mpv, "audio-device-list", MPV_FORMAT_NODE, &node) < 0) return {};
+    const QVariantList list = toVariant(node).toList();
+    mpv_free_node_contents(&node);
+    return list;
+}
+
+void MpvItem::addSubtitle(const QString &url, const QString &title, const QString &lang, bool select) {
+    command({"sub-add", url, select ? "select" : "auto", title, lang});
+}
+
 void MpvItem::refreshTracks() {
     mpv_node node;
     if (mpv_get_property(m_mpv, "track-list", MPV_FORMAT_NODE, &node) < 0) return;

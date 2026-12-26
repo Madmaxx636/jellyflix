@@ -17,6 +17,24 @@ PageBase {
     property int season: 1
     property string picked: ""
     property string error: ""
+    property string version: ""       // which copy of the title to play, when there is more than one
+    readonly property var versions: data && data.MediaSources && data.MediaSources.length > 1 ? data.MediaSources : []
+    readonly property string trailer: { var t = data && data.RemoteTrailers ? data.RemoteTrailers.find(t => /^https?:\/\//i.test(t.Url || "")) : undefined; return t ? t.Url : "" }
+    readonly property var seasonEpisodes: episodes.filter(e => (e.ParentIndexNumber || 0) === season)
+    readonly property bool seasonSeen: { Flags.version; return seasonEpisodes.length > 0 && seasonEpisodes.every(e => Flags.played(e)) }
+    // Marking the season is one request to the server (it marks every episode in it); the ticks on screen follow at once.
+    function markSeason() {
+        var next = !seasonSeen, list = seasonEpisodes
+        var id = list.length ? list[0].SeasonId : ""
+        if (!id) { list.forEach(e => { if (Flags.played(e) !== next) Flags.togglePlayed(e) }); return }
+        var before = list.map(e => Flags.played(e))
+        list.forEach(e => Flags.set(e, { played: next }))
+        Api.setPlayed(id, next, function (ok) {
+            if (ok) return
+            list.forEach((e, i) => Flags.set(e, { played: before[i] }))
+            Toast.show("Couldn't mark the season as " + (next ? "watched" : "unwatched") + ": the server didn't accept the change.")
+        })
+    }
     readonly property bool series: data !== null && data.Type === "Series"
     readonly property bool box: data !== null && data.Type === "BoxSet"
     readonly property var nextEpisode: { Flags.version; return episodes.find(e => !Flags.played(e)) || episodes[0] || null }
@@ -81,8 +99,17 @@ PageBase {
             detailActions: [
                 Btn { visible: page.playTarget !== null; primary: true; glyph: "play"; objectName: "play"
                     text: page.resuming ? (page.resumeSec >= 60 ? Theme.words.resume + " (" + Math.round(page.resumeSec / 60) + " min in)" : Theme.words.resume) : Theme.words.play
-                    onClicked: Nav.play(page.playTarget, {}) },
-                Btn { visible: page.playTarget !== null && page.resuming; text: Theme.words.playFromStart; onClicked: Nav.play(page.playTarget, { start: 0 }) },
+                    onClicked: Nav.play(page.playTarget, page.version ? { sourceId: page.version } : {}) },
+                Btn { visible: page.playTarget !== null && page.resuming; text: Theme.words.playFromStart; onClicked: Nav.play(page.playTarget, page.version ? { start: 0, sourceId: page.version } : { start: 0 }) },
+                Select { objectName: "versions"; visible: page.versions.length > 1; value: page.version || (page.versions.length ? Api.pickSource(page.versions).Id : "")
+                    height: 42; options: page.versions.map((s, i) => ({ value: s.Id, label: s.Name || ("Version " + (i + 1)) })); onPicked: v => page.version = v },
+                Btn { objectName: "playAll"; visible: page.box; primary: true; glyph: "play"; text: "Play all"; onClicked: Queue.playAll(page.data, false) },
+                Btn { objectName: "shuffle"; visible: page.series || page.box; text: "Shuffle"; onClicked: Queue.playAll(page.data, true) },
+                Btn { objectName: "download"; visible: page.playTarget !== null && !page.series
+                    text: { Downloads.version; var e = page.playTarget ? Downloads.entry(page.playTarget.Id) : null; return e ? (e.done ? "Downloaded" : "Downloading…") : "Download" }
+                    onClicked: { if (Downloads.entry(page.playTarget.Id)) Nav.navigate("downloads", {}); else Downloads.add([page.playTarget]) } },
+                Btn { objectName: "queue"; visible: page.playTarget !== null; text: "Add to queue"; onClicked: Queue.queue(page.playTarget, false) },
+                Btn { objectName: "trailer"; visible: page.trailer !== ""; text: "Trailer"; onClicked: Backend.openUrl(page.trailer) },
                 Btn { round: true; visible: page.data !== null
                     readonly property bool fav: { Flags.version; return page.data ? Flags.fav(page.data) : false }
                     on: fav; glyph: fav ? "check" : "plus"; onClicked: Flags.toggleFavorite(page.data) },
@@ -128,7 +155,7 @@ PageBase {
                         Text { id: tl; anchors.centerIn: parent; text: Theme.hbo || Theme.disney ? modelData.label.toUpperCase() : modelData.label; font.pixelSize: Theme.hbo ? 12 : (Theme.disney ? 13 : 15); font.bold: true
                             font.letterSpacing: Theme.hbo ? 2 : (Theme.disney ? 1.5 : 0); color: page.active === modelData.value ? "white" : Theme.muted }
                         Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 3; color: Theme.accent; visible: page.active === modelData.value }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.picked = modelData.value }
+                        Press { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.picked = modelData.value }
                     }
                 }
             }
@@ -142,6 +169,10 @@ PageBase {
                     Text { visible: !Theme.look.detailTabs; text: Theme.words.episodes; color: "white"; font.pixelSize: 21; font.bold: true; anchors.verticalCenter: parent.verticalCenter }
                     Select { anchors.verticalCenter: parent.verticalCenter; value: page.season; onPicked: v => page.season = v
                         options: page.seasons.map(s => ({ value: s, label: s === 0 ? "Specials" : "Season " + s })) }
+                    Btn { anchors.verticalCenter: parent.verticalCenter; small: true; visible: page.seasonEpisodes.length > 0; text: "Play season"; onClicked: Queue.play(page.seasonEpisodes, false) }
+                    Btn { anchors.verticalCenter: parent.verticalCenter; small: true; visible: page.seasonEpisodes.length > 0; text: "Download season"; onClicked: Downloads.add(page.seasonEpisodes) }
+                    Btn { objectName: "seasonSeen"; anchors.verticalCenter: parent.verticalCenter; small: true; visible: page.seasonEpisodes.length > 0
+                        text: page.seasonSeen ? "Mark season unwatched" : "Mark season watched"; onClicked: page.markSeason() }
                 }
                 Repeater {
                     model: page.episodes.filter(e => (e.ParentIndexNumber || 0) === page.season)
@@ -172,7 +203,7 @@ PageBase {
                                 readonly property bool seen: { Flags.version; return Flags.played(modelData) }
                                 on: seen; glyph: seen ? "check" : "eye"; width: 34; height: 34; z: 2; onClicked: Flags.togglePlayed(modelData) }
                         }
-                        MouseArea { anchors.fill: parent; z: 1; propagateComposedEvents: true; cursorShape: Qt.PointingHandCursor; onClicked: mouse => { if (mouse.x < parent.width - 90) Nav.play(modelData, {}); else mouse.accepted = false } }
+                        Press { anchors.fill: parent; z: 1; propagateComposedEvents: true; cursorShape: Qt.PointingHandCursor; onClicked: mouse => { if (!mouse || mouse.x < parent.width - 90) Nav.play(modelData, {}); else mouse.accepted = false } }
                     }
                 }
             }
@@ -194,7 +225,7 @@ PageBase {
                                 Image { anchors.fill: parent; source: modelData.ImageTags && modelData.ImageTags.Primary ? Api.image(modelData.Id, modelData.ImageTags.Primary, 320) : ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
                                 Icon { anchors.centerIn: parent; name: "play"; size: 24 } }
                             Text { y: 152; width: 260; text: modelData.Name; color: "white"; font.weight: Font.DemiBold; font.pixelSize: 14; elide: Text.ElideRight }
-                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Nav.play(modelData, {}) }
+                            Press { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Nav.play(modelData, {}) }
                         }
                     }
                 }
@@ -214,7 +245,7 @@ PageBase {
                         Avatar { x: 12; width: 96; height: 96; round: true; name: modelData.Name; url: modelData.PrimaryImageTag ? Api.image(modelData.Id, modelData.PrimaryImageTag, 240) : "" }
                         Text { y: 102; width: 120; text: modelData.Name; color: "white"; font.pixelSize: 13; font.bold: true; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight }
                         Text { y: 120; width: 120; text: modelData.Role || ""; color: Theme.muted; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Nav.navigate("person", { id: modelData.Id }) }
+                        Press { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: Nav.navigate("person", { id: modelData.Id }) }
                     }
                 }
                 Grid {

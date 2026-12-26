@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Jellyflix
+import "Arrows.js" as Arrows
 
 ApplicationWindow {
     id: win
@@ -44,12 +45,30 @@ ApplicationWindow {
     onYChanged: saveTimer.restart()
     onVisibilityChanged: saveTimer.restart()
 
+    // Closing the window during a video: tell the server where you got to before going (but never hang about for it).
+    property bool quitting: false
+    property var quitNow: function () { Qt.quit() }
+    onClosing: close => {
+        if (quitting || !((player.active && player.plan) || Music.active)) return
+        close.accepted = false
+        quitting = true
+        var done = function () { if (!quitTimer.running) return; Nav.progressed.disconnect(done); quitTimer.stop(); win.quitNow() }
+        Nav.progressed.connect(done)
+        quitTimer.start()
+        if (Music.active) Music.stop(done); else player.leave()
+    }
+    Timer { id: quitTimer; interval: 2000; onTriggered: win.quitNow() }
+
     Component.onCompleted: {
+        Nav.video = video
+        Remote.window = win; Remote.player = player
         if (!Backend.testMode) restoreWindow()
         Theme.lookId = Backend.setting("look", "netflix")
         Settings.load()
         Api.load()
         signedIn = Api.session !== null
+        Downloads.load()
+        Downloads.sendUnsent()
         if (signedIn) go("home", {})
     }
     Connections { target: Api; function onSignedOut(why) { win.signedOutWhy = why; win.signedIn = false; stack.clear() } }
@@ -73,12 +92,18 @@ ApplicationWindow {
             anchors.fill: parent
             visible: !win.signedIn
             notice: win.signedOutWhy
-            onSignedIn: { win.signedIn = true; win.signedOutWhy = ""; Flags.clear(); win.go("home", {}) }
+            onSignedIn: { Qt.callLater(Downloads.pump); Qt.callLater(Downloads.sendUnsent); win.signedIn = true; win.signedOutWhy = ""; Flags.clear(); win.go("home", {}) }
         }
 
         Item {
+            id: shell
             anchors.fill: parent
             visible: win.signedIn
+            focus: true
+            Keys.onPressed: event => {
+                var dir = event.key === Qt.Key_Left ? "left" : event.key === Qt.Key_Right ? "right" : event.key === Qt.Key_Up ? "up" : event.key === Qt.Key_Down ? "down" : ""
+                if (dir && !(event.modifiers & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier))) event.accepted = win.moveFocus(dir)
+            }
             StackView {
                 id: stack
                 objectName: "stack"
@@ -101,6 +126,7 @@ ApplicationWindow {
                 query: win.route === "search" && stack.currentItem && stack.currentItem.q !== undefined ? stack.currentItem.q : ""
                 onSearch: text => win.searchFor(text)
             }
+            MiniPlayer { visible: Music.active; anchors.bottom: parent.bottom; width: parent.width }
         }
 
         // a short message at the bottom (a change the server refused, a reset)
@@ -108,7 +134,7 @@ ApplicationWindow {
             id: toast
             property string message: Toast.message
             visible: false; opacity: 0
-            anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 24
+            anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: Music.active ? 92 : 24
             width: Math.min(560, parent.width * 0.92); height: tt.implicitHeight + 28; radius: Theme.radius; color: "#262626"; border.color: Theme.line
             Rectangle { width: 4; height: parent.height; radius: 2; color: Theme.accent }
             Text { id: tt; x: 18; y: 14; width: parent.width - 36; text: Toast.message; color: "white"; font.pixelSize: 14; wrapMode: Text.Wrap }
@@ -203,6 +229,11 @@ ApplicationWindow {
     Component { id: newC; NewPopular {} }
     Component { id: searchC; Search {} }
     Component { id: settingsC; SettingsPage {} }
+    Component { id: musicC; MusicPage {} }
+    Component { id: albumC; AlbumPage {} }
+    Component { id: liveC; LiveTvPage {} }
+    Component { id: downloadsC; DownloadsPage {} }
+    Component { id: syncC; SyncPage {} }
 
     function typesFor(collectionType) {
         switch ((collectionType || "").toLowerCase()) {
@@ -229,7 +260,14 @@ ApplicationWindow {
         case "libraries": return [librariesC, {}]
         case "genres": return [genresC, {}]
         case "new": return [newC, {}]
-        case "library": return [browseC, { title: p.view.Name, base: { parentId: p.view.Id, types: win.typesFor(p.view.CollectionType) }, genreScope: true, genreTypes: win.typesFor(p.view.CollectionType).filter(t => t !== "BoxSet"), typeSwitch: win.typesFor(p.view.CollectionType).length > 1 }]
+        case "album": return [albumC, { itemId: p.id, name: p.name }]
+        case "artist": return [albumC, { itemId: p.id, name: p.name, artist: true }]
+        case "together": return [syncC, {}]
+        case "downloads": return [downloadsC, {}]
+        case "livetv": return [liveC, {}]
+        case "library": if ((p.view.CollectionType || "").toLowerCase() === "livetv") return [liveC, {}]
+            else if ((p.view.CollectionType || "").toLowerCase() === "music") return [musicC, { view: p.view }]
+            return [browseC, { title: p.view.Name, base: { parentId: p.view.Id, types: win.typesFor(p.view.CollectionType) }, genreScope: true, genreTypes: win.typesFor(p.view.CollectionType).filter(t => t !== "BoxSet"), typeSwitch: win.typesFor(p.view.CollectionType).length > 1 }]
         case "genre": return [browseC, { title: p.name, base: { types: ["Movie", "Series"] }, lockedGenre: p.name, typeSwitch: true }]
         case "person": return [personC, { personId: p.id }]
         case "title": return [detailsC, { itemId: p.itemId }]
@@ -246,9 +284,9 @@ ApplicationWindow {
     readonly property bool canForward: !player.active && forward.length > 0
     readonly property bool atHome: stack.currentItem !== null && !!stack.currentItem.navSpec && stack.currentItem.navSpec.r === "home"
     function sameSpec(a, b) { return !!a && !!b && a.r === b.r && JSON.stringify(a.p) === JSON.stringify(b.p) }
-    function show(r, p, fresh, route0) {
+    function showPage(r, p, fresh, route0) {
         var c = component(r, p)
-        var inner = r === "library" || r === "genre" || r === "person" || r === "title"
+        var inner = r === "album" || r === "artist" || r === "library" || r === "genre" || r === "person" || r === "title"
         var spec = { r: r, p: p, route: route0 !== undefined ? route0 : (inner ? win.route : r) }
         route = spec.route
         var props = c[1]
@@ -257,14 +295,14 @@ ApplicationWindow {
         else stack.push(c[0], props)
     }
     /// Starts the history over (signing in, the first page).
-    function go(r, p) { forward = []; show(r, p || {}, true) }
+    function go(r, p) { forward = []; showPage(r, p || {}, true) }
     /// Opens a page after the current one. Asking for the page you are already on does nothing but scroll it to the top.
     function open(r, p) {
         p = p || {}
         var here = stack.currentItem
         if (here && sameSpec(here.navSpec, { r: r, p: p })) { if (here.contentY !== undefined) here.contentY = 0; return }
         forward = []
-        show(r, p, false)
+        showPage(r, p, false)
     }
     function back() {
         if (player.active) { player.leave(); return }
@@ -285,24 +323,35 @@ ApplicationWindow {
         if (!canForward) return
         var spec = forward[forward.length - 1]
         var rest = forward.slice(0, -1)
-        show(spec.r, spec.p, false, spec.route)
+        showPage(spec.r, spec.p, false, spec.route)
         forward = rest
     }
     function searchFor(text) {
         if (route === "search" && stack.currentItem) { stack.currentItem.q = text; if (stack.currentItem.navSpec) stack.currentItem.navSpec.p.q = text; return }
         open("search", { q: text })
     }
-    function signOut() { Api.signOut(); Flags.clear(); signedIn = false; forward = []; stack.clear(StackView.Immediate) }
+    function moveFocus(dir) { return Arrows.move(shell, [stack.currentItem, nav], win.activeFocusItem, dir, Theme.navH) }
+    // after a page is replaced or the video closes, the keyboard must still have somewhere to be
+    function reclaimFocus() { if (signedIn && !player.active) shell.forceActiveFocus() }
+    Connections { target: stack; function onCurrentItemChanged() { Qt.callLater(function () { if (!win.activeFocusItem || !win.activeFocusItem.visible || win.activeFocusItem === win.contentItem) win.reclaimFocus() }) } }
+    Connections { target: player; function onActiveChanged() { if (!player.active) win.reclaimFocus() } }
+    function switchAccount() { Sync.leave(); Music.stop(); Api.suspend(); Flags.clear(); Queue.clear(); signedIn = false; forward = []; stack.clear(StackView.Immediate) }
+    function signOut() { Sync.leave(); Music.stop(); Api.signOut(); Flags.clear(); Queue.clear(); signedIn = false; forward = []; stack.clear(StackView.Immediate) }
 
     Connections {
         target: Nav
-        function onOpenTitle(item) { win.open("title", { itemId: Api.openTarget(item) }) }
-        function onPlay(item, options) { player.start(item, options) }
+        function onOpenTitle(item) { if (item.Type === "TvChannel") { Nav.play(item, {}); return }
+            win.open("title", { itemId: Api.openTarget(item) }) }
+        function onPlay(item, options) {
+            if (Sync.active && !(options && options.fromSync)) { Sync.play(item, options && options.start !== undefined ? options.start : ((item.UserData && item.UserData.PlaybackPositionTicks) || 0) / 1e7); return }
+            Music.stop(); player.start(item, options)
+        }
         function onBack() { win.back() }
         function onForward() { win.goForward() }
         function onReload() { win.reloadHere() }
         function onNavigate(r, p) {
             if (r === "signout") { win.signOut(); return }
+            if (r === "switch") { win.switchAccount(); return }
             win.open(r, p)
         }
     }

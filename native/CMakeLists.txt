@@ -36,11 +36,13 @@ qt_add_executable(jellyflix
     src/mpvitem.cpp
     src/mpvitem.h
     src/mediasession.cpp
+    src/socket.cpp
+    src/socket.h
     src/mediasession.h
     ${JELLYFLIX_WINRES}
 )
 
-set_source_files_properties(qml/Api.qml qml/Theme.qml qml/Settings.qml qml/Flags.qml qml/Toast.qml qml/Nav.qml qml/Updates.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Api.qml qml/Theme.qml qml/Settings.qml qml/Flags.qml qml/Toast.qml qml/Nav.qml qml/Updates.qml qml/Queue.qml qml/Music.qml qml/Downloads.qml qml/Remote.qml qml/Sync.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_resources(jellyflix appicon PREFIX "/" FILES packaging/jellyflix.png)
 
@@ -84,12 +86,30 @@ qt_add_qml_module(jellyflix
         qml/Toast.qml
         qml/Nav.qml
         qml/Updates.qml
+        qml/Queue.qml
+        qml/LoadError.qml
+        qml/CardMenu.qml
+        qml/Press.qml
+        qml/Music.qml
+        qml/MusicPage.qml
+        qml/AlbumPage.qml
+        qml/AlbumTile.qml
+        qml/TrackList.qml
+        qml/MiniPlayer.qml
+        qml/LiveTvPage.qml
+        qml/Downloads.qml
+        qml/DownloadsPage.qml
+        qml/Remote.qml
+        qml/Sync.qml
+        qml/SyncPage.qml
+        qml/Arrows.js
         qml/Util.js
         qml/Seasonal.js
     SOURCES
         src/mpvitem.h
         src/backend.h
         src/mediasession.h
+        src/socket.h
 )
 
 target_include_directories(jellyflix PRIVATE src)

@@ -10,6 +10,7 @@ QtObject {
 
     function fav(item) { var o = overrides[item.Id]; return o && o.fav !== undefined ? o.fav : !!(item.UserData && item.UserData.IsFavorite) }
     function played(item) { var o = overrides[item.Id]; return o && o.played !== undefined ? o.played : !!(item.UserData && item.UserData.Played) }
+    function percent(item) { var o = overrides[item.Id]; return o && o.pct !== undefined ? o.pct : (item.UserData && item.UserData.PlayedPercentage) || 0 }
     function set(item, patch) {
         var o = overrides[item.Id] || {}
         for (var k in patch) o[k] = patch[k]

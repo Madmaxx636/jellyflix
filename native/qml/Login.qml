@@ -32,6 +32,12 @@ Flickable {
             page.signedIn()
         })
     }
+    function use(account) { Api.save(account); page.signedIn() }
+    // removing someone ends their sign-in on the server too
+    function remove(account) {
+        Api.raw("POST", account.server + "/Sessions/Logout", null, account.token, function () {})
+        Api.forget(account)
+    }
     function lookUp() {
         profiles = []
         if (!server.text.trim()) return
@@ -66,6 +72,29 @@ Flickable {
             Text { id: noticeText; anchors.centerIn: parent; width: parent.width - 20; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; text: page.notice; color: "white" }
         }
 
+        // people already signed in here: one click, no password
+        Column {
+            visible: Api.accounts.length > 0; width: parent.width; spacing: 12
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Signed in on this computer"; color: "white"; font.pixelSize: 20; font.weight: Font.Medium }
+            Flow {
+                anchors.horizontalCenter: parent.horizontalCenter; spacing: 18; width: Math.min(parent.width, Api.accounts.length * 138)
+                Repeater {
+                    model: Api.accounts
+                    delegate: Item {
+                        width: 120; height: 150
+                        Avatar { x: 18; width: 84; height: 84; name: modelData.userName; round: Theme.avatarRadius > 10
+                            url: modelData.avatarTag ? modelData.server + "/Users/" + modelData.userId + "/Images/Primary?maxWidth=160&tag=" + encodeURIComponent(modelData.avatarTag) : ""
+                            borderWidth: ah.containsMouse ? 3 : 0; borderColor: "white" }
+                        Text { y: 92; width: 120; text: modelData.userName; color: "white"; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight }
+                        Text { y: 112; width: 120; text: modelData.server.replace(/^https?:\/\//, ""); color: Theme.muted; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideMiddle }
+                        Press { id: ah; anchors.fill: parent; anchors.bottomMargin: 20; hoverEnabled: true; onClicked: page.use(modelData) }
+                        Press { y: 130; width: 120; height: 20; onClicked: page.remove(modelData)
+                            Text { anchors.centerIn: parent; text: "Remove"; color: Theme.muted; font.pixelSize: 11; font.underline: true } }
+                    }
+                }
+            }
+        }
+
         Column {
             visible: page.profiles.length > 0; width: parent.width; spacing: 14
             Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Who's watching?"; color: "white"; font.pixelSize: 24; font.weight: Font.Medium }
@@ -79,7 +108,7 @@ Flickable {
                             url: modelData.PrimaryImageTag ? page.profileServer + "/Users/" + modelData.Id + "/Images/Primary?maxWidth=160&tag=" + encodeURIComponent(modelData.PrimaryImageTag) : ""
                             borderWidth: user.text === modelData.Name || pa.containsMouse ? 3 : 0; borderColor: "white" }
                         Text { y: 92; width: 96; text: modelData.Name; color: user.text === modelData.Name || pa.containsMouse ? "white" : Theme.muted; font.pixelSize: 14; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight }
-                        MouseArea { id: pa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { user.text = modelData.Name; password.forceActiveFocus() } }
+                        Press { id: pa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { user.text = modelData.Name; password.forceActiveFocus() } }
                     }
                 }
             }

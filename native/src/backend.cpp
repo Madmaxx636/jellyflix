@@ -101,6 +101,64 @@ void Backend::trustCertificate(const QString &fingerprint) {
 
 void Backend::forgetCertificates() { m_settings.remove("trustedCertificates"); }
 
+QString Backend::downloadsDir() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/downloads"; }
+
+void Backend::saveFile(const QString &url, const QString &name, const QString &token) {
+    cancelFile();
+    static const QRegularExpression unsafe("[^A-Za-z0-9_-]");
+    QDir().mkpath(downloadsDir());
+    const QString path = downloadsDir() + "/" + QString(name).remove(unsafe) + ".media";
+    auto *file = new QFile(path + ".part", this);
+    if (!file->open(QIODevice::WriteOnly)) { delete file; emit fileDone({}, "Couldn't write to the disk."); return; }
+    QNetworkRequest req{QUrl(url)};
+    req.setRawHeader("Authorization", authorization(token).toUtf8());
+    req.setRawHeader("X-Emby-Authorization", authorization(token).toUtf8());
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply *reply = m_net.get(req);
+    m_file = reply;
+    const QStringList accepted = trusted();
+    connect(reply, &QNetworkReply::sslErrors, reply, [reply, accepted](const QList<QSslError> &errors) {
+        const QSslCertificate cert = errors.isEmpty() ? QSslCertificate() : errors.first().certificate();
+        const QSslCertificate peer = cert.isNull() ? reply->sslConfiguration().peerCertificate() : cert;
+        if (!peer.isNull() && accepted.contains(fingerprintOf(peer))) reply->ignoreSslErrors();
+    });
+    auto failed = std::make_shared<bool>(false);
+    connect(reply, &QNetworkReply::readyRead, file, [reply, file, failed]() {
+        const QByteArray bytes = reply->readAll();
+        if (file->write(bytes) != bytes.size()) { *failed = true; reply->abort(); }
+    });
+    connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 got, qint64 total) { emit fileProgress(double(got), double(total)); });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, file, path, failed]() {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const bool cancelled = reply->property("cancelled").toBool();
+        const bool ok = !*failed && reply->error() == QNetworkReply::NoError && status >= 200 && status < 300;
+        if (ok) file->write(reply->readAll());
+        file->close();
+        reply->deleteLater();
+        if (ok) { QFile::remove(path); file->rename(path); }
+        else file->remove();
+        file->deleteLater();
+        if (cancelled) return;
+        emit fileDone(ok ? path : QString(), ok ? QString()
+            : *failed ? QString("The disk is full or can't be written to.")
+            : status == 401 || status == 403 ? QString("This account isn't allowed to download on the server.")
+            : reply->errorString());
+    });
+}
+
+void Backend::cancelFile() {
+    if (!m_file) return;
+    m_file->setProperty("cancelled", true);
+    m_file->abort();
+    m_file = nullptr;
+}
+
+bool Backend::fileExists(const QString &path) const { return !path.isEmpty() && QFile::exists(path); }
+
+void Backend::removeFile(const QString &path) {
+    if (QFileInfo(path).absolutePath() == QFileInfo(downloadsDir()).absoluteFilePath()) QFile::remove(path);
+}
+
 void Backend::request(const QString &method, const QString &url, const QString &body, const QString &token, const QJSValue &callback) {
     QNetworkRequest req{QUrl(url)};
     // The standard header is what current servers read (Jellyfin 12 ignores every X-Emby-* header). Servers older than 10.7 only
@@ -110,7 +168,7 @@ void Backend::request(const QString &method, const QString &url, const QString &
     req.setRawHeader("Accept", "application/json");
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(30000);
-    if (!body.isEmpty()) req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    if (!body.isEmpty() || method == "POST") req.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
 
     QNetworkReply *reply = nullptr;
     const QByteArray payload = body.toUtf8();

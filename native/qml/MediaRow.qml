@@ -22,7 +22,7 @@ Column {
         font.pixelSize: Theme.hbo ? 16 : (Theme.disney ? 18 : 21); font.weight: Theme.hbo ? Font.Light : (Theme.disney ? Font.DemiBold : Font.DemiBold)
         font.letterSpacing: Theme.hbo ? 3 : 0
         verticalAlignment: Text.AlignVCenter
-        MouseArea { id: titleArea; anchors.fill: parent; hoverEnabled: true; enabled: row.link !== ""; cursorShape: Qt.PointingHandCursor; onClicked: Nav.navigate(row.link, row.linkParams) }
+        Press { id: titleArea; anchors.fill: parent; hoverEnabled: true; enabled: row.link !== ""; cursorShape: Qt.PointingHandCursor; onClicked: Nav.navigate(row.link, row.linkParams) }
         Icon { visible: row.link !== "" && titleArea.containsMouse; x: parent.implicitWidth + 6; anchors.verticalCenter: parent.verticalCenter; name: "right"; size: 14; color: Theme.accent }
     }
     Item {
@@ -32,6 +32,7 @@ Column {
             id: list
             anchors.fill: parent
             anchors.topMargin: 14
+            keyNavigationEnabled: false   // the arrows are handled for the whole page
             orientation: ListView.Horizontal; spacing: 6; clip: false
             leftMargin: row.side; rightMargin: row.side
             boundsBehavior: Flickable.StopAtBounds

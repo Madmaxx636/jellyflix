@@ -2,6 +2,8 @@
 #include <QJSValue>
 #include <QNetworkAccessManager>
 #include <QObject>
+#include <QNetworkReply>
+#include <QPointer>
 #include <QSettings>
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
@@ -54,7 +56,13 @@ public:
     Q_INVOKABLE void fetchText(const QString &url, const QJSValue &callback);
     /// A plain GET of a public address (no sign-in header: nothing about the server or the device is sent). Used for update checks.
     Q_INVOKABLE void fetchPublic(const QString &url, const QJSValue &callback);
+    Q_INVOKABLE QString authorizationFor(const QString &token) const { return authorization(token); }
     Q_INVOKABLE void openUrl(const QString &url);
+    /// Saves [url] into the downloads folder as [name], one file at a time. fileProgress and fileDone report on it.
+    Q_INVOKABLE void saveFile(const QString &url, const QString &name, const QString &token);
+    Q_INVOKABLE void cancelFile();
+    Q_INVOKABLE bool fileExists(const QString &path) const;
+    Q_INVOKABLE void removeFile(const QString &path);   // only inside the downloads folder
     Q_INVOKABLE void trustCertificate(const QString &fingerprint);
     Q_INVOKABLE void forgetCertificates();
     Q_INVOKABLE int trustedCertificates() const;
@@ -68,6 +76,8 @@ public:
     Q_INVOKABLE bool openExternal(const QString &player, const QString &url, const QString &title);
 
 signals:
+    void fileProgress(double got, double total);
+    void fileDone(const QString &path, const QString &error);
     /// The installation of an update ended; when it failed, [message] says why.
     void updateInstallFinished(bool ok, const QString &message);
 
@@ -75,6 +85,8 @@ private:
     QString authorization(const QString &token) const;
     QStringList trusted() const;
 
+    static QString downloadsDir();
+    QPointer<QNetworkReply> m_file;
     QNetworkAccessManager m_net;
     mutable QSettings m_settings;
     QString m_deviceId;

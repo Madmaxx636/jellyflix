@@ -9,6 +9,7 @@ QtObject {
     property double rowScrolledAt: 0   // a row has just been scrolled sideways, so a trackpad swipe isn't a back swipe
     signal openTitle(var item)
     signal play(var item, var options)
+    property var video: null       // the player's video, for what Settings needs to ask it
     signal navigate(string route, var params)
     signal back()
     signal forward()

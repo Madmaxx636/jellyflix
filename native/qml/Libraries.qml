@@ -7,11 +7,13 @@ PageBase {
     property var views: []
     property var boxsets: []
     property bool loaded: false
+    property string error: ""
     Component.onCompleted: {
-        Api.views(r => { views = r; loaded = true })
+        Api.views((r, e) => { views = r; error = e; loaded = true })
         Api.items({ types: ["BoxSet"], sortBy: "SortName", limit: 24, lean: true }, r => boxsets = r.items)
     }
     Text { text: Theme.hbo ? Theme.words.libraries.toUpperCase() : Theme.words.libraries; color: "white"; font.pixelSize: Theme.hbo ? 26 : 32; font.weight: Theme.hbo ? Font.Light : Font.Bold; font.letterSpacing: Theme.hbo ? 4 : 0; bottomPadding: 18 }
+    LoadError { message: page.error; what: "your libraries" }
     Flow {
         width: parent.width; spacing: 16; bottomPadding: 30
         readonly property int cols: Math.max(1, Math.floor((width + 16) / 276))
@@ -26,6 +28,6 @@ PageBase {
             }
         }
     }
-    Text { visible: page.loaded && page.views.length === 0; text: "No video libraries were found for this account."; color: Theme.muted; font.pixelSize: 18 }
+    Text { visible: page.loaded && page.error === "" && page.views.length === 0; text: "No video libraries were found for this account."; color: Theme.muted; font.pixelSize: 18 }
     MediaRow { title: Theme.words.collections; items: page.boxsets; padded: true; link: "collections" }
 }

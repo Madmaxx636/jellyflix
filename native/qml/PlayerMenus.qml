@@ -35,11 +35,11 @@ Item {
                     visible: menus.open === "tracks"; spacing: 24; width: parent.width
                     Column { width: (parent.width - 24) / 2
                         Text { text: "Audio"; color: Theme.muted; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; bottomPadding: 6; leftPadding: 8; font.capitalization: Font.AllUppercase }
-                        Repeater { model: player.tracksOf("audio"); delegate: MenuItem { text: player.trackLabel(modelData); on: modelData.selected; onClicked: player.video.setAudioTrack(modelData.id) } } }
+                        Repeater { model: player.tracksOf("audio"); delegate: MenuItem { text: player.trackLabel(modelData); on: modelData.selected; onClicked: player.chooseAudio(modelData) } } }
                     Column { width: (parent.width - 24) / 2
                         Text { text: "Subtitles"; color: Theme.muted; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; bottomPadding: 6; leftPadding: 8; font.capitalization: Font.AllUppercase }
-                        MenuItem { text: "Off"; on: !player.tracksOf("sub").some(t => t.selected); onClicked: player.video.setSubtitleTrack(0) }
-                        Repeater { model: player.tracksOf("sub"); delegate: MenuItem { text: player.trackLabel(modelData); on: modelData.selected; onClicked: player.video.setSubtitleTrack(modelData.id) } } }
+                        MenuItem { text: "Off"; on: !player.tracksOf("sub").some(t => t.selected); onClicked: player.chooseSubtitle(null) }
+                        Repeater { model: player.tracksOf("sub"); delegate: MenuItem { text: player.trackLabel(modelData); on: modelData.selected; onClicked: player.chooseSubtitle(modelData) } } }
                 }
                 // speed
                 Column {
@@ -48,6 +48,45 @@ Item {
                     Repeater { model: [0.5, 0.75, 1, 1.25, 1.5, 2]; delegate: MenuItem { text: modelData === 1 ? "Normal" : modelData + "×"; on: Math.abs(Settings.speed - modelData) < 0.01; onClicked: { Settings.speed = modelData; player.video.setSpeed(modelData) } } }
                     Text { visible: menus.open === "settings"; topPadding: 12; leftPadding: 8; text: "Decoding"; color: Theme.muted; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; font.capitalization: Font.AllUppercase }
                     Text { visible: menus.open === "settings"; leftPadding: 8; topPadding: 4; text: player.video.hwdec && player.video.hwdec !== "no" ? "Hardware (" + player.video.hwdec + ")" : "Processor"; color: "#ddd"; font.pixelSize: 14 }
+                }
+                // subtitles from the internet, by way of the server
+                Column {
+                    visible: menus.open === "tracks"; width: parent.width; topPadding: 8; spacing: 2
+                    MenuItem { text: "Search for subtitles…"; onClicked: player.findSubtitles() }
+                    Text { visible: player.searchNote !== ""; x: 12; width: parent.width - 24; wrapMode: Text.Wrap; text: player.searchNote; color: Theme.muted; font.pixelSize: 13 }
+                    Repeater { model: player.found; delegate: MenuItem { text: modelData.Name + (modelData.ProviderName ? "  (" + modelData.ProviderName + ")" : ""); onClicked: player.getSubtitle(modelData) } }
+                }
+                Column {
+                    visible: menus.open === "settings"; width: parent.width; topPadding: 12; spacing: 2
+                    Text { text: "Sleep timer"; color: Theme.muted; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; bottomPadding: 4; leftPadding: 8; font.capitalization: Font.AllUppercase }
+                    Repeater { model: [[0, "Off"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [90, "1½ hours"], [-1, "At the end of this video"]]
+                        delegate: MenuItem { text: modelData[1]; on: player.sleepMinutes === modelData[0]; onClicked: player.setSleep(modelData[0]) } }
+                    MenuItem { visible: Sync.active; text: "Leave “" + Sync.groupName + "”"; onClicked: Sync.leave() }
+                    MenuItem { text: "Night mode"; on: Settings.nightMode; onClicked: { Settings.nightMode = !Settings.nightMode; player.applySound() } }
+                    MenuItem { text: "Playback information"; on: player.statsShown; onClicked: player.statsShown = !player.statsShown }
+                }
+                // what plays next
+                Column {
+                    visible: (menus.open === "tracks" || menus.open === "settings") && Queue.list.length > 0; width: parent.width; topPadding: 12
+                    Text { text: "Queue (" + Queue.list.length + ")"; color: Theme.muted; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; bottomPadding: 4; leftPadding: 8; font.capitalization: Font.AllUppercase }
+                    Repeater {
+                        model: Queue.list.slice(0, 8)
+                        delegate: Item {
+                            width: parent ? parent.width : 200; height: 34
+                            Text { x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60; elide: Text.ElideRight; color: "#ddd"; font.pixelSize: 14
+                                text: modelData.Type === "Episode" ? (modelData.SeriesName || "") + " · " + modelData.Name : modelData.Name }
+                            Btn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; small: true; text: "✕"; onClicked: Queue.removeAt(index) }
+                        }
+                    }
+                    MenuItem { text: "Clear the queue"; onClicked: Queue.clear() }
+                }
+                // corrections for this file
+                Column {
+                    visible: menus.open === "tracks" || menus.open === "settings"; width: parent.width; topPadding: 12; spacing: 2
+                    Text { text: "Adjust"; color: Theme.muted; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; bottomPadding: 4; leftPadding: 8; font.capitalization: Font.AllUppercase }
+                    Stepper { text: "Subtitle delay"; amount: player.subDelay; onStep: by => player.nudgeSubtitles(by) }
+                    Stepper { text: "Audio delay"; amount: player.audioDelay; onStep: by => player.nudgeAudio(by) }
+                    MenuItem { text: "Zoom to fill the screen"; on: player.zoomFill; onClicked: player.toggleFill() }
                 }
                 // episodes
                 Column {
@@ -81,6 +120,20 @@ Item {
         }
     }
 
+    component Stepper: Item {
+        id: st
+        property string text
+        property real amount: 0
+        signal step(real by)
+        width: parent ? parent.width : 200; height: 36
+        Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: st.text; color: "#ddd"; font.pixelSize: 14 }
+        Row {
+            anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            Btn { small: true; text: "−"; onClicked: st.step(-0.1) }
+            Text { width: 48; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignHCenter; text: (st.amount > 0 ? "+" : "") + st.amount.toFixed(1) + " s"; color: "white"; font.pixelSize: 14 }
+            Btn { small: true; text: "+"; onClicked: st.step(0.1) }
+        }
+    }
     component MenuItem: Rectangle {
         id: mi
         property string text

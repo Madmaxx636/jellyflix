@@ -28,13 +28,13 @@ bus=""; if [ "$(uname)" = "Linux" ] && command -v dbus-run-session >/dev/null 2>
 # SELFTEST_SETTINGS='{"scale":1.5,"touchMode":"off"}' starts with those options saved.
 render="JELLYFLIX_HEADLESS=1 QT_QPA_PLATFORM=offscreen"; [ -n "${SELFTEST_GL:-}" ] && render=""
 if [ -n "${SELFTEST_SETTINGS:-}" ]; then mkdir -p "$home/.config/jellyflix"; printf '[General]\nsettings="%s"\n' "${SELFTEST_SETTINGS//\"/\\\"}" >"$home/.config/jellyflix/jellyflix.conf"; fi
-( env $render XDG_CONFIG_HOME="$home/.config" JELLYFLIX_UPDATE_DRYRUN=1 JELLYFLIX_UPDATE_URL="http://127.0.0.1:$port/updates/latest" JELLYFLIX_TEST_SERVER="http://127.0.0.1:$port" HOME="$home" $bus "$app" >"$out" 2>&1; echo $? >"$home/status" ) &
+( env $render XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" JELLYFLIX_UPDATE_DRYRUN=1 JELLYFLIX_UPDATE_URL="http://127.0.0.1:$port/updates/latest" JELLYFLIX_TEST_SERVER="http://127.0.0.1:$port" HOME="$home" $bus "$app" >"$out" 2>&1; echo $? >"$home/status" ) &
 runner=$!
 for _ in $(seq 1 120); do
   kill -0 "$runner" 2>/dev/null || break
   sleep 1
 done
-if kill -0 "$runner" 2>/dev/null; then kill "$runner" 2>/dev/null; pkill -P "$runner" 2>/dev/null; echo "FAIL  the app did not finish in two minutes"; echo 124 >"$home/status"; fi
+if kill -0 "$runner" 2>/dev/null; then kill "$runner" 2>/dev/null || true; pkill -P "$runner" 2>/dev/null || true; echo "FAIL  the app did not finish in two minutes"; echo 124 >"$home/status"; fi
 wait "$runner" 2>/dev/null || true
 { [ -n "${SELFTEST_FULL:-}" ] && cp "$out" "$SELFTEST_FULL"; grep -E "^qml: (PASS|FAIL|=====)|Error|error" "$out"; } | sed 's/^qml: //' || true
 if [ "$(cat "$home/status" 2>/dev/null || echo 1)" != "0" ]; then echo "--- the app's own output ---"; tail -n 25 "$out"; fi
