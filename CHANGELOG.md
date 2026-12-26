@@ -29,6 +29,10 @@
 - Live TV: what is on each channel, a guide with recording and cancelling, and your recordings.
 - Downloads: keep films and episodes (or a whole season) on the computer and play them without the server. Where you got to
   is sent to the server later. The server has to allow your account to download.
+- Watch together (Jellyfin SyncPlay): start or join a group from the profile menu, and what one person plays, pauses or
+  skips to happens for everyone.
+- Remote control: the Jellyfin app on your phone, or another client signed in to the same server, can start and control
+  what plays here. It is on by default; "Allow remote control" in Settings turns it off.
 - Genres, Libraries and New & Popular say what went wrong, with "Try again", when the server doesn't answer properly.
 
 ### Fixed
