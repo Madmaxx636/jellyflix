@@ -14,7 +14,7 @@ QtObject {
             nav: [["home", "Home"], ["shows", "TV Shows"], ["movies", "Movies"], ["new", "New & Popular"], ["mylist", "My List"]],
             moreLabel: "Browse", more: [["libraries", "Libraries"], ["genres", "Genres"], ["collections", "Collections"]],
             navIcons: false, search: "icon-expand", hero: "single", brandTiles: false, top10: true, detailTabs: false, settings: "lines",
-            player: { title: "bar", clocks: "remaining", left: ["play", "back10", "fwd10", "volume"], middle: [], right: ["next", "episodes", "tracks", "speed", "fullscreen"], pausePanel: true, episodePictures: "current", fill: "#e50914", icon: 36, pad: 0.04 },
+            player: { title: "bar", clocks: "remaining", left: ["play", "back10", "fwd10", "volume"], middle: [], right: ["next", "episodes", "tracks", "speed", "settings", "fullscreen"], pausePanel: true, episodePictures: "current", fill: "#e50914", icon: 36, pad: 0.04 },
             words: {
                 myList: "My List", libraries: "Libraries", genres: "Genres", collections: "Collections", settings: "Account", switchProfile: "Switch Profiles",
                 searchHint: "Titles, people, genres", play: "Play", resume: "Resume", playFromStart: "Play from start", nextUp: "Next Up", topRated: "Top 10 Rated",

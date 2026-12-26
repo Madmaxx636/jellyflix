@@ -46,11 +46,12 @@ public:
     QOpenGLFramebufferObject *createFramebufferObject(const QSize &size) override {
         if (!m_ctx) {
             mpv_opengl_init_params gl{getProcAddress, nullptr};
-            int advanced = 1;
+            // Deliberately without MPV_RENDER_PARAM_ADVANCED_CONTROL. With it, mpv's decoder waits for this thread to call
+            // mpv_render_context_update(), which Qt can't promise (nothing draws while the window is hidden, or while the
+            // window thread waits on mpv), and the whole app froze whenever a video was decoded on the processor.
             mpv_render_param params[]{
                 {MPV_RENDER_PARAM_API_TYPE, const_cast<char *>(MPV_RENDER_API_TYPE_OPENGL)},
                 {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl},
-                {MPV_RENDER_PARAM_ADVANCED_CONTROL, &advanced},
                 {MPV_RENDER_PARAM_INVALID, nullptr},
             };
             if (mpv_render_context_create(&m_ctx, m_item->m_mpv, params) < 0) return QQuickFramebufferObject::Renderer::createFramebufferObject(size);
@@ -100,6 +101,8 @@ MpvItem::MpvItem(QQuickItem *parent) : QQuickFramebufferObject(parent) {
         mpv_set_option_string(m_mpv, "ao", "null");
         mpv_set_option_string(m_mpv, "hwdec", "no");
     }
+    // the self-test never makes a sound, also when it draws for real (on a hidden display)
+    if (!qEnvironmentVariableIsEmpty("JELLYFLIX_TEST_SERVER")) mpv_set_option_string(m_mpv, "ao", "null");
     mpv_initialize(m_mpv);
     mpv_observe_property(m_mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, 0, "duration", MPV_FORMAT_DOUBLE);
@@ -111,6 +114,7 @@ MpvItem::MpvItem(QQuickItem *parent) : QQuickFramebufferObject(parent) {
     mpv_observe_property(m_mpv, 0, "track-list", MPV_FORMAT_NODE);
     mpv_observe_property(m_mpv, 0, "demuxer-cache-time", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_mpv, 0, "hwdec-current", MPV_FORMAT_STRING);
+    mpv_observe_property(m_mpv, 0, "video-frame-info/interlaced", MPV_FORMAT_FLAG);
     mpv_set_wakeup_callback(m_mpv, &MpvItem::wakeup, this);
 }
 
@@ -179,6 +183,15 @@ void MpvItem::setSubtitleTrack(int id) { command({"set", "sid", id > 0 ? QString
 void MpvItem::setSpeed(double speed) { command({"set", "speed", QString::number(speed)}); }
 void MpvItem::setOption(const QString &name, const QString &value) { mpv_set_property_string(m_mpv, name.toUtf8().constData(), value.toUtf8().constData()); }
 
+// "auto" leaves progressive frames alone. mpv before 0.38 (the Linux packages ship 0.37) has no such choice, and its
+// "yes" filters progressive video too, so there it is only switched on once a frame says it is interlaced.
+void MpvItem::setDeinterlace(bool wanted) {
+    m_watchInterlace = false;
+    if (wanted && mpv_set_property_string(m_mpv, "deinterlace", "auto") >= 0) return;
+    mpv_set_property_string(m_mpv, "deinterlace", "no");
+    m_watchInterlace = wanted;
+}
+
 QString MpvItem::info(const QString &name) const {
     char *value = mpv_get_property_string(m_mpv, name.toUtf8().constData());
     const QString out = QString::fromUtf8(value ? value : "");
@@ -198,14 +211,6 @@ void MpvItem::addSubtitle(const QString &url, const QString &title, const QStrin
     command({"sub-add", url, select ? "select" : "auto", title, lang});
 }
 
-void MpvItem::refreshTracks() {
-    mpv_node node;
-    if (mpv_get_property(m_mpv, "track-list", MPV_FORMAT_NODE, &node) < 0) return;
-    m_tracks = toVariant(node).toList();
-    mpv_free_node_contents(&node);
-    emit tracksChanged();
-}
-
 void MpvItem::processEvents() {
     while (m_mpv) {
         mpv_event *e = mpv_wait_event(m_mpv, 0);
@@ -217,19 +222,26 @@ void MpvItem::processEvents() {
             if (p->format == MPV_FORMAT_NONE) break;
             if (name == "time-pos" && p->format == MPV_FORMAT_DOUBLE) { m_position = *static_cast<double *>(p->data); emit positionChanged(); }
             else if (name == "duration" && p->format == MPV_FORMAT_DOUBLE) { m_duration = *static_cast<double *>(p->data); emit durationChanged(); }
-            else if (name == "pause" && p->format == MPV_FORMAT_FLAG) { m_paused = *static_cast<int *>(p->data); emit pausedChanged(); }
+            else if (name == "pause" && p->format == MPV_FORMAT_FLAG) {
+                m_paused = *static_cast<int *>(p->data); emit pausedChanged();
+                // Paused while still loading: mpv has nothing more to say about "idle", so "buffering" would stick, and a
+                // watch together group would wait for this player for ever.
+                if (m_paused && m_buffering && !m_stalled) { m_buffering = false; emit bufferingChanged(); }
+            }
             else if ((name == "paused-for-cache" || name == "core-idle") && p->format == MPV_FORMAT_FLAG) {
                 int cache = 0, idle = 0;
                 mpv_get_property(m_mpv, "paused-for-cache", MPV_FORMAT_FLAG, &cache);
                 mpv_get_property(m_mpv, "core-idle", MPV_FORMAT_FLAG, &idle);
+                m_stalled = cache;
                 const bool now = cache || (idle && !m_paused);
                 if (now != m_buffering) { m_buffering = now; emit bufferingChanged(); }
             }
             else if (name == "volume" && p->format == MPV_FORMAT_DOUBLE) { m_volume = *static_cast<double *>(p->data); emit volumeChanged(); }
             else if (name == "mute" && p->format == MPV_FORMAT_FLAG) { m_muted = *static_cast<int *>(p->data); emit mutedChanged(); }
-            else if (name == "track-list") refreshTracks();
+            else if (name == "track-list" && p->format == MPV_FORMAT_NODE) { m_tracks = toVariant(*static_cast<mpv_node *>(p->data)).toList(); emit tracksChanged(); }
             else if (name == "demuxer-cache-time" && p->format == MPV_FORMAT_DOUBLE) { m_bufferedTo = *static_cast<double *>(p->data); emit bufferedToChanged(); }
             else if (name == "hwdec-current" && p->format == MPV_FORMAT_STRING) { m_hwdec = QString::fromUtf8(*static_cast<char **>(p->data)); emit hwdecChanged(); }
+            else if (name == "video-frame-info/interlaced" && p->format == MPV_FORMAT_FLAG && m_watchInterlace && *static_cast<int *>(p->data)) { m_watchInterlace = false; mpv_set_property_string(m_mpv, "deinterlace", "yes"); }
             break;
         }
         case MPV_EVENT_FILE_LOADED: emit started(); break;

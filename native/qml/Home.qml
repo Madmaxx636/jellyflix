@@ -52,7 +52,10 @@ PageBase {
         Api.latest("Movie", r => { movies = r; pickHero(); core() })
         Api.latest("Series", r => { shows = r; pickHero(); core() })
         Api.views(r => { views = r })
+        if (Settings.rowOthers) Others.refresh()
     }
+    // someone else starting or stopping shows up while you are on Home
+    Timer { interval: 30000; repeat: true; running: home.visible && Settings.rowOthers && Others.admin; onTriggered: Others.refresh() }
     function loadLater() {
         Api.items({ types: ["Movie", "Series", "BoxSet"], filters: ["IsFavorite"], sortBy: "DateCreated", sortOrder: "Descending", limit: 20, lean: true }, r => favs = r.items)
         Api.items({ types: ["Movie", "Series"], sortBy: "CommunityRating", sortOrder: "Descending", limit: 10, lean: true }, r => topRated = r.items)
@@ -84,6 +87,7 @@ PageBase {
             var name = r.BaselineItemName || "", type = String(r.RecommendationType || "")
             rows.push({ title: /director/i.test(type) ? "Directed by " + name : /actor/i.test(type) ? "Starring " + name : Theme.becauseYouWatched(name), items: r.Items || [] })
         })
+        if (Settings.rowOthers && Others.popular.length) rows.push({ title: "Popular with others", items: Others.popular, link: "others" })
         if (Settings.rowTopRated) rows.push({ title: Theme.words.topRated, items: topRated, ranked: Theme.look.top10, link: "new" })
         if (Settings.rowRecent) { rows.push({ title: Theme.recentlyAdded("movies"), items: movies, link: "movies" }); rows.push({ title: Theme.recentlyAdded("shows"), items: shows, link: "shows" }) }
         genreRows.slice(0, Settings.genreRows).forEach(g => rows.push({ title: g.title, items: g.items, link: "genre", linkParams: { name: g.title } }))
@@ -138,6 +142,8 @@ PageBase {
                     Row { spacing: 6; Repeater { model: 8; delegate: Shimmer { width: Theme.landscape ? Theme.cardWideW : Theme.cardW; height: Theme.landscape ? Theme.cardWideW * 9 / 16 : Theme.cardW * 1.5 } } }
                 }
             }
+            // (on its own, so someone starting a video doesn't rebuild the other rows)
+            MediaRow { title: "Watching now"; items: Settings.rowOthers ? Others.nowCards : []; link: "others" }
             Repeater {
                 model: home.rowDefs()
                 delegate: MediaRow { title: modelData.title; items: modelData.items; ranked: !!modelData.ranked; link: modelData.link || ""; linkParams: modelData.linkParams || ({}) }

@@ -234,6 +234,7 @@ ApplicationWindow {
     Component { id: liveC; LiveTvPage {} }
     Component { id: downloadsC; DownloadsPage {} }
     Component { id: syncC; SyncPage {} }
+    Component { id: othersC; OthersPage {} }
 
     function typesFor(collectionType) {
         switch ((collectionType || "").toLowerCase()) {
@@ -263,6 +264,7 @@ ApplicationWindow {
         case "album": return [albumC, { itemId: p.id, name: p.name }]
         case "artist": return [albumC, { itemId: p.id, name: p.name, artist: true }]
         case "together": return [syncC, {}]
+        case "others": return [othersC, {}]
         case "downloads": return [downloadsC, {}]
         case "livetv": return [liveC, {}]
         case "library": if ((p.view.CollectionType || "").toLowerCase() === "livetv") return [liveC, {}]
@@ -334,9 +336,17 @@ ApplicationWindow {
     // after a page is replaced or the video closes, the keyboard must still have somewhere to be
     function reclaimFocus() { if (signedIn && !player.active) shell.forceActiveFocus() }
     Connections { target: stack; function onCurrentItemChanged() { Qt.callLater(function () { if (!win.activeFocusItem || !win.activeFocusItem.visible || win.activeFocusItem === win.contentItem) win.reclaimFocus() }) } }
-    Connections { target: player; function onActiveChanged() { if (!player.active) win.reclaimFocus() } }
-    function switchAccount() { Sync.leave(); Music.stop(); Api.suspend(); Flags.clear(); Queue.clear(); signedIn = false; forward = []; stack.clear(StackView.Immediate) }
-    function signOut() { Sync.leave(); Music.stop(); Api.signOut(); Flags.clear(); Queue.clear(); signedIn = false; forward = []; stack.clear(StackView.Immediate) }
+    Connections {
+        target: player
+        function onActiveChanged() {
+            if (player.active) return
+            win.reclaimFocus()
+            // a group opened with "Let others join" ends when you stop watching (but not between one episode and the next)
+            if (Sync.shared) Qt.callLater(function () { if (Sync.shared && !player.active && !Sync.requested) Sync.leave() })
+        }
+    }
+    function switchAccount() { Sync.leave(); Others.clear(); Music.stop(); Api.suspend(); Flags.clear(); Queue.clear(); signedIn = false; forward = []; stack.clear(StackView.Immediate) }
+    function signOut() { Sync.leave(); Others.clear(); Music.stop(); Api.signOut(); Flags.clear(); Queue.clear(); signedIn = false; forward = []; stack.clear(StackView.Immediate) }
 
     Connections {
         target: Nav

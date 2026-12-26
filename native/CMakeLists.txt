@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(Jellyflix VERSION 1.0.14 LANGUAGES CXX)
+project(Jellyflix VERSION 1.0.15 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -42,7 +42,7 @@ qt_add_executable(jellyflix
     ${JELLYFLIX_WINRES}
 )
 
-set_source_files_properties(qml/Api.qml qml/Theme.qml qml/Settings.qml qml/Flags.qml qml/Toast.qml qml/Nav.qml qml/Updates.qml qml/Queue.qml qml/Music.qml qml/Downloads.qml qml/Remote.qml qml/Sync.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Api.qml qml/Theme.qml qml/Settings.qml qml/Flags.qml qml/Toast.qml qml/Nav.qml qml/Updates.qml qml/Queue.qml qml/Music.qml qml/Downloads.qml qml/Remote.qml qml/Sync.qml qml/Others.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_resources(jellyflix appicon PREFIX "/" FILES packaging/jellyflix.png)
 
@@ -79,6 +79,8 @@ qt_add_qml_module(jellyflix
         qml/Seg.qml
         qml/CertDialog.qml
         qml/AutoTest.qml
+        qml/Others.qml
+        qml/OthersPage.qml
         qml/Api.qml
         qml/Theme.qml
         qml/Settings.qml

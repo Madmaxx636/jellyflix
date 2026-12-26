@@ -50,6 +50,7 @@ public:
     Q_INVOKABLE void setSubtitleTrack(int id); // 0 turns subtitles off
     Q_INVOKABLE void setSpeed(double speed);
     Q_INVOKABLE void setOption(const QString &name, const QString &value);
+    Q_INVOKABLE void setDeinterlace(bool wanted);                 // for frames marked interlaced, as much broadcast TV is
     Q_INVOKABLE QString info(const QString &name) const;          // an mpv property as text, "" when it has none
     Q_INVOKABLE QVariantList audioDevices() const;                // [{name, description}]
     Q_INVOKABLE void addSubtitle(const QString &url, const QString &title, const QString &lang, bool select);
@@ -74,12 +75,11 @@ private slots:
 private:
     friend class MpvRenderer;
     static void wakeup(void *self);
-    void refreshTracks();
     void command(const QVariantList &args);
 
     mpv_handle *m_mpv = nullptr;
     double m_position = 0, m_duration = 0, m_volume = 100, m_bufferedTo = 0;
-    bool m_paused = false, m_buffering = false, m_muted = false;
+    bool m_paused = false, m_buffering = false, m_stalled = false, m_muted = false, m_watchInterlace = false;
     QVariantList m_tracks;
     QString m_hwdec, m_error;
 };

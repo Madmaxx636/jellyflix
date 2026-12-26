@@ -199,7 +199,7 @@ Rectangle {
                 Text { x: 8; height: 32; verticalAlignment: Text.AlignVCenter; text: Api.session ? Api.session.userName : ""; color: "white"; font.bold: true; font.pixelSize: 14 }
                 Rectangle { width: parent.width; height: 1; color: Theme.line }
                 Repeater {
-                    model: [["settings", Theme.words.settings, "sliders"], ["mylist", Theme.words.myList, "plus"], ["downloads", "Downloads", ""], ["together", "Watch together", ""], ["switch", Theme.words.switchProfile, "user"], ["signout", "Sign out", ""]]
+                    model: [["settings", Theme.words.settings, "sliders"], ["mylist", Theme.words.myList, "plus"], ["downloads", "Downloads", ""], ["together", "Watch together", ""], ["others", "Others watching", ""], ["switch", Theme.words.switchProfile, "user"], ["signout", "Sign out", ""]]
                     delegate: Rectangle {
                         width: parent.width; height: 38; color: ma3.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
                         Row { x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 10

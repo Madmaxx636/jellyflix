@@ -80,6 +80,7 @@ PageBase {
             { id: "rowRecommended", label: "Recommendations", hint: "Rows like “" + Theme.becauseYouWatched("a title") + "”.", kind: "toggle", prop: "rowRecommended" },
             { id: "rowRecent", label: "Recently added", kind: "toggle", prop: "rowRecent" },
             { id: "rowTopRated", label: Theme.words.topRated, kind: "toggle", prop: "rowTopRated" },
+            { id: "rowOthers", label: "What others watch", hint: "What is playing for other people on your server, and what is popular with them. Needs an administrator account.", kind: "toggle", prop: "rowOthers" },
             { id: "genreRows", label: "Genre rows", hint: "How many genres to show as rows.", kind: "select", prop: "genreRows", options: [0, 3, 6, 9, 12].map(v => ({ value: v, label: v === 0 ? "None" : String(v) })) }
         ] },
         { id: "account", label: "Account", rows: [

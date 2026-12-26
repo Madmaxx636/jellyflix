@@ -135,6 +135,12 @@ const programsOf = ch => [0, 1, 2].map(n => ({ Id: `${ch}-p${n}`, ChannelId: ch,
 const sockets = new Set() // live WebSocket connections
 const syncLog = [] // what was asked of SyncPlay
 let capabilities = null
+// Two other people on the server. Only an administrator is told about them; /__admin?set=0 makes this account an ordinary one.
+let admin = true
+const WATCHED = { // user -> [title, times watched]
+  u2: [['s9e1x1', 1], ['s9e1x2', 1], ['s9e1x3', 1], ['m41', 2], ['m43', 1], ['s1e1x1', 1]],
+  u3: [['m43', 4], ['m41', 1]]
+}
 const wsFrame = s => { const b = Buffer.from(s); const head = b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]); return Buffer.concat([head, b]) }
 const push = (MessageType, Data) => { for (const s of sockets) s.write(wsFrame(JSON.stringify({ MessageType, Data }))) }
 const downloaded = new Set() // items a subtitle was downloaded for
@@ -305,11 +311,12 @@ const handler = async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
 
   let m
-  if (p === '/__reset') { syncLog.length = 0; downloaded.clear(); timers.clear(); ud.clear(); stops.clear(); failing.clear(); return text(res, 200, 'ok') }
+  if (p === '/__reset') { admin = true; syncLog.length = 0; downloaded.clear(); timers.clear(); ud.clear(); stops.clear(); failing.clear(); return text(res, 200, 'ok') }
   // /__fail?match=Genres&status=500 makes every signed-in request whose path contains "Genres" fail with 500 (match= alone
   // means every one, which is how a revoked token looks); /__fail?match=Genres without a status lifts it again.
   if (p === '/__push') { const b = JSON.parse(q.get('message')); push(b.MessageType, b.Data); return text(res, 200, 'ok') }
   if (p === '/__remote') return json(res, { sockets: sockets.size, capabilities, sync: syncLog })
+  if (p === '/__admin') { admin = q.get('set') !== '0'; return text(res, 200, 'ok') }
   if (p === '/__fail') { const frag = q.get('match') ?? ''; if (q.has('status')) failing.set(frag, Number(q.get('status'))); else failing.delete(frag); return text(res, 200, 'ok') }
   if (p === '/__state') return json(res, { ...(ud.get(q.get('id')) ?? {}), stoppedAt: stops.get(q.get('id')), logouts, live: liveLog })
   if (p === '/System/Info/Public') return json(res, { ServerName: 'Mock', Version: MODE === 'modern' ? '12.0.0' : '10.10.0', ProductName: 'Jellyfin Server', Id: 'mockserver' })
@@ -393,11 +400,23 @@ const handler = async (req, res) => {
   if (p === '/LiveTv/Timers') return json(res, { Items: [...timers.values()] })
   if ((m = p.match(/^\/LiveTv\/Timers\/([^/]+)$/)) && req.method === 'DELETE') { timers.delete(m[1].slice(2)); res.writeHead(204); return res.end() }
   if (p === '/LiveStreams/Close') { liveLog.closed++; res.writeHead(204); return res.end() }
-  if ((m = p.match(/^\/Items\/(ch\d)\/PlaybackInfo$/)) && req.method === 'POST') { liveLog.opened++; return json(res, { PlaySessionId: 'live1', MediaSources: [{ Id: 'live-src', LiveStreamId: 'ls1', SupportsDirectStream: true, MediaStreams: [] }] }) }
+  if ((m = p.match(/^\/Items\/(ch\d)\/PlaybackInfo$/)) && req.method === 'POST') { liveLog.opened++; return setTimeout(() => json(res, { PlaySessionId: 'live1', MediaSources: [{ Id: 'live-src', LiveStreamId: 'ls1', SupportsDirectStream: true, MediaStreams: [] }] }), 700) } // a tuner takes a moment
   if ((m = p.match(/^\/(?:Users\/u1\/)?Items\/(ch\d)$/))) return json(res, channels.find(c => c.Id === m[1]))
   if ((m = p.match(/^\/Items\/([^/]+)\/Download$/)) && MEDIA) { const f = path.join(MEDIA, 'clip.mp4'); res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': fs.statSync(f).size }); return fs.createReadStream(f).pipe(res) }
   if (p === '/Sessions/Capabilities/Full') { capabilities = JSON.parse(await readBody(req)); res.writeHead(204); return res.end() }
   if (p === '/GetUtcTime') return json(res, { RequestReceptionTime: new Date().toISOString(), ResponseTransmissionTime: new Date().toISOString() })
+  if (p === '/Users/Me') return json(res, { Id: 'u1', Name: 'demo', Policy: { IsAdministrator: admin } })
+  if (p === '/Users') return json(res, [{ Id: 'u1', Name: 'demo' }, { Id: 'u2', Name: 'guest', LastActivityDate: '2026-11-18T21:00:00Z' }, { Id: 'u3', Name: 'sam', LastActivityDate: '2026-11-17T09:00:00Z' }, { Id: 'u4', Name: 'gone', Policy: { IsDisabled: true } }])
+  if (p === '/Sessions' && req.method === 'GET') { // an ordinary account is only told about its own
+    const own = { Id: 'sess1', UserId: 'u1', UserName: 'demo', NowPlayingItem: V(get('m9')), PlayState: { PositionTicks: SEC } }
+    return json(res, admin ? [own,
+      { Id: 'sess2', UserId: 'u2', UserName: 'guest', DeviceName: 'Living room TV', NowPlayingItem: V(get('m45')), PlayState: { PositionTicks: 5 * SEC, IsPaused: false } },
+      { Id: 'sess3', UserId: 'u3', UserName: 'sam', DeviceName: 'Phone' }] : [own])
+  }
+  if (p === '/Items' && q.get('userId') && q.get('userId') !== 'u1') { // someone else's watched list, as the real server allows an administrator
+    if (!admin) return json(res, { error: 'forbidden' }, 403)
+    return json(res, { Items: (WATCHED[q.get('userId')] ?? []).map(([id, times]) => ({ ...V(get(id)), UserData: { Played: true, PlayCount: times, LastPlayedDate: '2026-11-17T20:00:00Z' } })) })
+  }
   if (p === '/SyncPlay/List') return json(res, [{ GroupId: 'g1', GroupName: 'Movie night', Participants: ['guest'] }])
   if ((m = p.match(/^\/SyncPlay\/(\w+)$/)) && req.method === 'POST') {
     const b = JSON.parse((await readBody(req)) || '{}'); const what = m[1]; syncLog.push({ what, ...b })

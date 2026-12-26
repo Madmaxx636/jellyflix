@@ -41,6 +41,7 @@ QtObject {
     property bool rowRecommended: true
     property bool rowRecent: true
     property bool rowTopRated: true
+    property bool rowOthers: true
     property int genreRows: 6
     property string hwdec: "auto-safe"
     property string touchMode: "auto"       // auto, on, off
@@ -50,7 +51,7 @@ QtObject {
 
     readonly property var keys: ["autoplayNext", "skipIntro", "audioLang", "subtitleMode", "subtitleLang", "speed", "cardSize", "showHero", "rotateHero",
         "reduceMotion", "scale", "controlsScale", "hoverControls", "controlsHide", "rememberVolume", "subSize", "subColor", "subBackground", "externalPlayer",
-        "seasonalStyle", "touchMode", "autoUpdate", "posterTitles", "rowContinue", "rowNextUp", "rowMyList", "rowSeasonal", "rowRecommended", "rowRecent", "rowTopRated", "genreRows", "hwdec",
+        "seasonalStyle", "touchMode", "autoUpdate", "posterTitles", "rowContinue", "rowNextUp", "rowMyList", "rowSeasonal", "rowRecommended", "rowRecent", "rowTopRated", "rowOthers", "genreRows", "hwdec",
         "preferredVersion", "passthrough", "nightMode", "audioDevice", "subPosition", "subFont", "remoteControl"]
     readonly property var defaults: ({})
 

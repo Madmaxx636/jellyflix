@@ -13,13 +13,24 @@ QtObject {
     property string playlistItemId: ""
     property real offset: 0          // server clock minus ours, in ms
     property bool waiting: false     // loaded a new video or a new place; the server hasn't been told we are ready
+    property bool shared: false      // a group opened with "Let others join": it ends when you stop watching
+    property bool requested: false   // a video has been asked of the group and is on its way
+    property var offered: null       // the video to hand to the group "Let others join" is opening
+    property string keep: ""         // that video, until the group says it is playing it
 
     function post(path, body) { Api.call("POST", "/SyncPlay/" + path, body || null, function (r) { if (!r.ok) Toast.show("Watching together: the server said no (" + Api.why(r) + ").") }) }
     function groups(cb) { Api.get("/SyncPlay/List", r => cb(r.ok ? r.data : [], Api.why(r))) }
     function create(name) { measureClock(); post("New", { GroupName: name }) }
-    function join(id) { measureClock(); post("Join", { GroupId: id }) }
+    function join(id) { shared = false; measureClock(); post("Join", { GroupId: id }) }
+    /// Opens a group around what is playing here, so others can come in without it starting over.
+    function share(item) {
+        measureClock()
+        offered = item
+        var name = (Api.session ? Api.session.userName : "Someone") + " · " + (item.Type === "Episode" && item.SeriesName ? item.SeriesName : item.Name)
+        Api.call("POST", "/SyncPlay/New", { GroupName: name }, function (r) { if (!r.ok) { offered = null; Toast.show("Watching together: the server said no (" + Api.why(r) + ").") } })
+    }
     function leave() { if (active) post("Leave"); reset() }
-    function reset() { groupId = ""; groupName = ""; members = []; playlistItemId = ""; waiting = false; when.stop() }
+    function reset() { groupId = ""; groupName = ""; members = []; playlistItemId = ""; waiting = false; shared = false; requested = false; offered = null; keep = ""; when.stop() }
 
     // the offset between the clocks, from the quickest of three tries
     function measureClock() {
@@ -39,7 +50,7 @@ QtObject {
     }
 
     // ---- what you do ----
-    function play(item, seconds) { post("SetNewQueue", { PlayingQueue: [item.Id], PlayingItemPosition: 0, StartPositionTicks: Math.floor((seconds || 0) * 1e7) }) }
+    function play(item, seconds) { requested = true; post("SetNewQueue", { PlayingQueue: [item.Id], PlayingItemPosition: 0, StartPositionTicks: Math.floor((seconds || 0) * 1e7) }) }
     function requestPause(paused) { post(paused ? "Pause" : "Unpause") }
     function requestSeek(seconds) { post("Seek", { PositionTicks: Math.floor(Math.max(0, seconds) * 1e7) }) }
     function ready(buffering) {
@@ -53,7 +64,11 @@ QtObject {
         var d = u.Data
         if (u.Type === "GroupJoined") {
             groupId = u.GroupId || d.GroupId; groupName = d.GroupName || ""; members = d.Participants || []
-            Toast.show("Watching together: " + groupName)
+            var item = offered
+            offered = null
+            if (!item) Toast.show("Watching together: " + groupName)
+            else if (Remote.player.active && Remote.player.item.Id === item.Id) { shared = true; keep = item.Id; play(item, Nav.video.position); Toast.show("Others can join you now") }
+            else leave()   // you stopped watching before the group was ready
         } else if (u.Type === "GroupLeft" || u.Type === "NotInGroup" || u.Type === "GroupDoesNotExist") reset()
         else if (u.Type === "UserJoined") { members = members.concat([d]); Toast.show(d + " joined") }
         else if (u.Type === "UserLeft") { members = members.filter(m => m !== d); Toast.show(d + " left") }
@@ -61,7 +76,11 @@ QtObject {
     }
     function queue(d) {
         var entry = d.Playlist[d.PlayingItemIndex] || d.Playlist[0]
+        requested = false
         if (entry.PlaylistItemId === playlistItemId && Remote.player.active) return
+        // "Let others join": the group now plays what was already playing here. Hold still and say when ready.
+        if (keep === entry.ItemId && Remote.player.active && Remote.player.item.Id === keep) { keep = ""; playlistItemId = entry.PlaylistItemId; Nav.video.paused = true; settle.restart(); return }
+        keep = ""
         // another member asked for the very video that is already opening here: keep it, and just report ready
         if (Remote.player.active && Remote.player.item.Id === entry.ItemId && Nav.video.position < 5 && (d.StartPositionTicks || 0) < 5e7) { playlistItemId = entry.PlaylistItemId; ready(false); return }
         playlistItemId = entry.PlaylistItemId

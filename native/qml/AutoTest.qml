@@ -50,8 +50,8 @@ Item {
     }
     // ---- pictures of the pages (JELLYFLIX_SHOTS=<folder>) ----
     function later(ms, fn) { var t = Qt.createQmlObject('import QtQuick; Timer { interval: ' + ms + '; running: true }', test); t.triggered.connect(function () { t.destroy(); fn() }) }
-    function shoot(name, next) {
-        app.uiItem.grabToImage(function (r) { r.saveToFile(Backend.shotsDir + "/" + name + ".png"); console.log("SHOT " + name); next() })
+    function shoot(name, next, item) {
+        (item || app.uiItem).grabToImage(function (r) { r.saveToFile(Backend.shotsDir + "/" + name + ".png"); console.log("SHOT " + name); next() })
     }
     function findCards(item, out) {
         for (var i = 0; i < item.children.length; i++) {
@@ -69,7 +69,7 @@ Item {
     }
     function shots() {
         var looks = ["netflix", "hulu", "hbo", "disney"], li = 0
-        var pages = [["home", {}], ["movies", {}], ["settings", {}], ["search", {}], ["libraries", {}], ["new", {}]]
+        var pages = [["home", {}], ["movies", {}], ["settings", {}], ["search", {}], ["libraries", {}], ["new", {}], ["others", {}]]
         var nextLook = function () {
             if (li >= looks.length) { finish(); return }
             Theme.lookId = looks[li++]
@@ -83,7 +83,7 @@ Item {
                             // and a show, for its episode list
                             Api.items({ types: ["Series"], limit: 1, sortBy: "SortName" }, function (sr) {
                                 Nav.openTitle(sr.items[0])
-                                later(2600, function () { shoot("series-" + Theme.lookId, nextLook) })
+                                later(2600, function () { shoot("series-" + Theme.lookId, Theme.netflix ? playerShot : nextLook) })
                             })
                         }) })
                     })
@@ -100,6 +100,17 @@ Item {
                 }) })
             }
             nextPage()
+        }
+        // the player with its settings open (the video itself is not drawn without a screen)
+        var playerShot = function () {
+            Api.items({ types: ["Movie"], limit: 1, sortBy: "SortName" }, function (r) {
+                Nav.play(r.items[0], { start: 0 })
+                later(2500, function () {
+                    app.playerPage.wake()
+                    find(app.playerPage, "button-settings").activated()
+                    later(600, function () { shoot("player-" + Theme.lookId, function () { app.playerPage.leave(); nextLook() }, app.playerPage) })
+                })
+            })
         }
         nextLook()
     }
@@ -539,6 +550,67 @@ Item {
             })
         })
     }
+    // ---- moving on, ending, and backing out before it has begun ----
+    function nextEpisode() {
+        Queue.clear()
+        Api.items({ ids: ["s2e1x1"] }, function (r) {
+            app.visibility = Window.FullScreen
+            Nav.play(r.items[0], { start: 0 })
+            until("player: an episode is playing, with the next one known", () => app.playerPage.active && app.videoItem.position > 0.3 && app.playerPage.upNext !== null, function () {
+                app.playerPage.playNext()
+                until("player: the next episode starts, still in full screen", () => app.playerPage.active && app.playerPage.item.Id === "s2e1x2" && app.videoItem.duration > 0 && app.videoItem.position > 0.3 && app.visibility === Window.FullScreen, function () {
+                    app.playerPage.leave()
+                    until("player: closing the player leaves full screen", () => app.visibility !== Window.FullScreen, replaying)
+                })
+            })
+        })
+    }
+    function replaying() {
+        Queue.clear()
+        Api.items({ types: ["Movie"], sortBy: "SortName", start: 5, limit: 1 }, function (r) {
+            Nav.play(r.items[0], { start: 0 })
+            until("player: a film is playing", () => app.playerPage.active && app.videoItem.duration > 0 && app.videoItem.position > 0.3, function () {
+                var gear = find(app.playerPage, "button-settings")
+                if (gear) gear.activated()
+                check("player: the Netflix look has a settings button, for the sleep timer and playback information", Theme.netflix && gear !== null && app.playerPage.menu === "settings", Theme.lookId)
+                app.playerPage.menu = ""
+                app.videoItem.seek(app.videoItem.duration - 0.5)
+                until("player: it reaches the end", () => app.playerPage.ended, function () {
+                    Backend.testFind(app.playerPage, "replay").clicked()
+                    until("player: Replay plays it again from the start", () => app.playerPage.active && !app.playerPage.ended && !app.videoItem.paused && app.videoItem.position > 0.5 && app.videoItem.position < 6, function () {
+                        app.playerPage.leave()
+                        channelEnds()
+                    })
+                })
+            })
+        })
+    }
+    function channelEnds() {
+        var channel = { Id: "ch0", Type: "TvChannel", Name: "Mock One" }, server = Api.session.server
+        var streams = then => Backend.request("GET", server + "/__state", "", "", s => then(s.data.live))
+        Nav.play(channel, {})
+        until("live tv: a channel is playing", () => app.playerPage.live && app.videoItem.duration > 0 && app.videoItem.position > 0.5, function () {
+            app.videoItem.seek(app.videoItem.duration - 0.5)   // the pretend channel is a short file, so it can stop
+            until("live tv: a channel that stops offers to try again", () => app.playerPage.ended && Backend.testFind(app.playerPage, "replay").text === "Try again", function () {
+                Backend.testFind(app.playerPage, "replay").clicked()
+                until("live tv: and that tunes it afresh", () => app.playerPage.live && !app.playerPage.ended && app.videoItem.position > 0.5 && app.videoItem.position < 6, function () {
+                    app.playerPage.leave()
+                    later(500, function () {
+                        Nav.play(channel, {})
+                        later(300, function () {   // the server is still tuning
+                            app.playerPage.leave()
+                            later(1500, function () {
+                                streams(live => {
+                                    check("live tv: backing out while a channel tunes still closes it on the server", live.opened === live.closed && live.opened === 4, JSON.stringify(live))
+                                    downloads()
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
     function liveTv() {
         Nav.navigate("library", { view: { Id: "lib-livetv", Name: "Live TV", CollectionType: "livetv" } })
         until("live tv: the channels and what is on are listed", () => page("livetv") && page("livetv").channels.length === 2 && page("livetv").programs.length === 3 && page("livetv").recordings.length === 1, function () {
@@ -554,7 +626,7 @@ Item {
                         later(700, function () {
                             Backend.request("GET", Api.session.server + "/__state", "", "", function (s) {
                                 check("live tv: leaving closes the channel on the server", s.ok && s.data.live.opened === 1 && s.data.live.closed === 1, JSON.stringify(s.data.live))
-                                downloads()
+                                nextEpisode()
                             })
                         })
                     })
@@ -632,12 +704,61 @@ Item {
                             Sync.leave()
                             app.playerPage.leave()
                             check("together: leaving the group", !Sync.active)
-                            browse()
+                            others()
                         })
                     })
                 })
             })
         })
+    }
+    // what other people on the server watch (on the pretend server: guest is watching something, sam isn't)
+    function others() {
+        var server = Api.session.server
+        // a button by name among what is on screen (rows made by a Repeater aren't the page's own children)
+        var onScreen = function (item, name) {
+            if (item.objectName === name && item.visible) return item
+            for (var i = 0; i < item.children.length; i++) { var hit = onScreen(item.children[i], name); if (hit) return hit }
+            return null
+        }
+        var asAdmin = (on, then) => Backend.request("GET", server + "/__admin?set=" + (on ? 1 : 0), "", "", function () { Others.clear(); Others.refresh(); then() })
+        Nav.navigate("home", {})
+        until("others: someone watching shows up on Home, with their name", () => page("home") && findCards(page("home"), []).some(c => c.item && c.item.badge === "guest is watching"), function () {
+            Nav.navigate("others", {})
+            until("others: an administrator sees who is watching, not themselves or anyone idle", () => page("others") && Others.now.length === 1 && Others.now[0].userName === "guest", function () {
+                check("others: and how far they are", Others.now[0].item.Id === "m45" && Others.now[0].position === 5, Others.now[0].item.Id + " at " + Others.now[0].position)
+                until("others: their watch together group can be joined", () => onScreen(page("others"), "joinThem") !== null, function () {
+                    until("others: what each person has watched most is listed", () => Others.people.length === 2 && Others.popular.length > 0, function () {
+                        var guest = Others.people[0], ids = Others.popular.map(t => t.Id).join()
+                        check("others: a show counts all its episodes, and a disabled account is left out", guest.name === "guest" && guest.titles[0].Id === "s9", guest.name + ": " + guest.titles.map(t => t.Id).join())
+                        check("others: suggestions start with what most people watch and leave out what you have seen", ids === "m43,m41", ids)
+                        joinThem()
+                    })
+                })
+            })
+        })
+        function joinThem() {
+            onScreen(page("others"), "fromThere").clicked()
+            until("others: watching from where they are starts there", () => app.playerPage.active && app.videoItem.duration > 0 && !app.videoItem.paused && app.videoItem.position >= 5, function () {
+                var was = app.videoItem.position
+                Sync.share(app.playerPage.item)
+                until("others: letting others join keeps the video going, in a group", () => Sync.shared && !app.videoItem.paused && app.videoItem.position > was + 1, function () {
+                    remoteState(function (s) {
+                        var asked = s.sync.map(x => x.what), from = asked.lastIndexOf("New"), made = s.sync[from] || {}
+                        check("others: the group is named after the title, given the video and told when ready",
+                              made.GroupName === "demo · " + app.playerPage.item.Name && asked.indexOf("SetNewQueue", from) > from && asked.indexOf("Ready", from) > from, made.GroupName + ": " + asked.slice(from).join())
+                        app.playerPage.leave()
+                        until("others: that group closes when you stop watching", () => !Sync.active, function () {
+                            asAdmin(false, ordinary)
+                        })
+                    })
+                })
+            })
+        }
+        function ordinary() {
+            until("others: an ordinary account is shown the open groups and nobody's viewing", () => Others.known && !Others.admin && Others.openGroups.length === 1 && Others.now.length === 0 && Others.nowCards.length === 0 && Others.people.length === 0, function () {
+                asAdmin(true, browse)
+            })
+        }
     }
     function browse() {
         Nav.navigate("movies", {})

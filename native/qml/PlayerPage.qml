@@ -63,12 +63,14 @@ FocusScope {
             if (item.Type === "Episode" && item.SeriesId) Api.episodes(item.SeriesId, e => { if (mine === attempt) episodes = e })
             Api.segments(it.Id, s => { if (mine === attempt) segments = s })
             Api.playback(it.Id, function (p) {
-                if (mine !== attempt) return
+                // backed out (or moved on) before the answer came: a channel the server opened for us still has to be closed
+                if (mine !== attempt) { if (p.liveStreamId) Api.closeLive(p.liveStreamId); return }
                 if (p.error) { failure = p.error; return }
                 plan = p
                 var resume = item.UserData && item.UserData.PlaybackPositionTicks ? item.UserData.PlaybackPositionTicks / 1e7 : 0
                 startAt = p.live ? 0 : options.start !== undefined ? options.start : (resume > 5 ? resume : 0)
                 applyVideoOptions()
+                video.setDeinterlace(p.live)
                 if (!Settings.rememberVolume) video.volume = 100
                 video.paused = !!options.fromSync
                 video.load(p.url, startAt)
@@ -95,7 +97,8 @@ FocusScope {
             })
         }
         video.stop(); plan = null; active = false; menu = ""
-        if (window.visibility === Window.FullScreen) window.visibility = Window.Windowed
+        // out of full screen once the player has really closed, not between one episode and the next
+        if (window.visibility === Window.FullScreen) Qt.callLater(function () { if (!player.active && !Sync.requested) window.visibility = Window.Windowed })
         if (Settings.rememberVolume) Backend.setSetting("volume", video.volume)
     }
     // ---- the desktop's media controls (keys, headphones, the media widget) ----
@@ -142,6 +145,8 @@ FocusScope {
     function bump(by) { if (Sync.active) Sync.requestSeek(video.position + by); else video.seek(by, true); wake() }
     function toggle() { setPaused(!video.paused); wake() }
     function toggleFullscreen() { window.visibility = window.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
+    // the file is closed once it has ended, so playing it again means opening it again (a channel is tuned afresh)
+    function replay() { var again = item; leave(true); Nav.play(again, { start: 0 }) }
     function playNext() {
         if (!upNext) return
         var n = Queue.list.length > 0 ? Queue.take() : nextEp, list = fromList
@@ -423,7 +428,7 @@ FocusScope {
     Row {
         visible: player.ended && !player.upNext && player.failure === ""
         anchors.centerIn: parent; spacing: 14
-        Btn { primary: true; glyph: "play"; text: "Replay"; onClicked: { player.ended = false; player.seekTo(0); player.setPaused(false) } }
+        Btn { objectName: "replay"; primary: true; glyph: "play"; text: player.live ? "Try again" : "Replay"; onClicked: player.replay() }
         Btn { text: "Back"; onClicked: player.leave() }
     }
 
@@ -519,6 +524,7 @@ FocusScope {
         property int size: player.layout.icon
         property string label: ""
         property bool pressed: false
+        objectName: "button-" + iconName
         signal activated()
         width: size + 16; height: size + 16
         Rectangle { anchors.fill: parent; radius: Theme.hbo ? 2 : width / 2; color: pbHover.hovered && !Theme.netflix ? Qt.rgba(1, 1, 1, 0.14) : "transparent" }
@@ -530,7 +536,8 @@ FocusScope {
     component ControlLoader: Loader {
         id: cl
         property string controlId
-        active: controlId !== "next" || player.upNext !== null
+        // in a small window the speed button makes way (the settings have the speed too)
+        active: (controlId !== "next" || player.upNext !== null) && (controlId !== "speed" || player.width >= 620)
         visible: active
         sourceComponent: ({
             play: playC, back10: back10C, fwd10: fwd10C, volume: volumeC, next: nextC, episodes: episodesC, tracks: tracksC,

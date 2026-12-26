@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.0.15 (2026-12-26)
+
+### Added
+- "Others watching" in the profile menu. With an administrator account it shows who on your server is watching right now,
+  with buttons to join them, watch from where they are or start it yourself; each person's most watched; and what is
+  popular with them that you haven't started. Home gets "Watching now" and "Popular with others" rows (Settings > Home
+  screen turns them off).
+- "Let others join", in the player's audio and subtitles or settings pop-up, opens a watch together group around what you
+  are watching without starting it over. Any account can use it and join one.
+- A settings button in the Netflix look's player, for the sleep timer, night mode and playback information.
+
+### Fixed
+- The app could freeze for good just as a video or live TV channel started, so that it had to be force-closed. It
+  happened when the picture was being decoded by the processor instead of the graphics chip.
+- Interlaced live channels showed comb-like lines around anything that moved. They are now deinterlaced.
+- A channel you backed out of while it was still tuning stayed open on the server, which can keep a tuner busy.
+- Going on to the next episode dropped you out of full screen.
+- "Replay" at the end of a video did nothing. A live channel that stops now offers "Try again".
+- Pausing a video while it was still loading left the loading spinner on it, and in watch together it could keep the whole
+  group paused, waiting for this computer.
+- Linux packages: decoding on the graphics chip now works with newer video drivers, and should now work on Fedora and
+  Arch. The packages brought their own copies of the libraries that load the driver; they now use your system's.
+
 ## 1.0.14 (2026-12-25)
 
 ### Added

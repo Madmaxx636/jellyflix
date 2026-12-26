@@ -34,6 +34,9 @@ each look is modelled on.
 - Downloads: films, episodes or whole seasons kept on the computer, playable without the server (if the server lets your
   account download). Subtitle files kept beside a video are not downloaded with it.
 - Watch together (Jellyfin SyncPlay), and remote control from the Jellyfin app on a phone or another client.
+- Others watching (profile menu): with an administrator account, who on your server is watching what right now, what each
+  person has watched most, and what is popular with them that you haven't started. Any account sees the watch together
+  groups, and "Let others join" in the player opens one around what you are watching.
 
 **Your list and watched state**
 - A + button on every card, banner and title page saves it to your list (Jellyfin's favourites). It has its own page and
@@ -121,8 +124,8 @@ Newer routes (`/UserViews`, `/UserItems/Resume`, `/Items/Latest`, `/Items/{id}`,
   that server. The choice is remembered for that exact certificate (a changed one is asked about again), and Settings > About
   can forget it.
 - Books and photo libraries are hidden.
-- Music, Live TV, downloads, watch together and remote control have only been checked against the test server, not a real
-  one.
+- Music, Live TV, downloads, watch together, remote control and "Others watching" have only been checked against the test
+  server, not a real one.
 
 ## Android and Google TV
 

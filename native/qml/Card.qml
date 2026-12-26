@@ -107,6 +107,12 @@ FocusScope {
                     }
                 }
             }
+            // who is watching it (the "Watching now" row)
+            Rectangle {
+                visible: !!(card.item && card.item.badge)
+                anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 6; width: Math.min(badge.implicitWidth + 16, parent.width - 40); height: 22; radius: 4; color: Qt.rgba(0, 0, 0, 0.78)
+                Text { id: badge; anchors.centerIn: parent; width: parent.width - 16; elide: Text.ElideRight; text: card.item && card.item.badge ? card.item.badge : ""; color: "white"; font.pixelSize: 12; font.weight: Font.DemiBold }
+            }
             Rectangle {
                 id: progress
                 readonly property real pct: { Flags.version; return card.item ? Flags.percent(card.item) : 0 }

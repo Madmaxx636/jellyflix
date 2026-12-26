@@ -10,6 +10,7 @@ Item {
     readonly property string open: player.menu
     readonly property real cs: Settings.controlsScale
     property int season: 1
+    readonly property bool canShare: !Sync.active && !!player.plan && !player.plan.offline && player.video.duration > 0 && !!player.item && player.item.Type !== "TvChannel"
     readonly property var seasons: { var s = [], seen = {}; player.episodes.forEach(e => { var n = e.ParentIndexNumber || 0; if (!seen[n]) { seen[n] = true; s.push(n) } }); return s }
     onOpenChanged: if (open === "episodes" && player.item) season = player.item.ParentIndexNumber || (seasons[0] || 1)
 
@@ -61,9 +62,14 @@ Item {
                     Text { text: "Sleep timer"; color: Theme.muted; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; bottomPadding: 4; leftPadding: 8; font.capitalization: Font.AllUppercase }
                     Repeater { model: [[0, "Off"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [90, "1½ hours"], [-1, "At the end of this video"]]
                         delegate: MenuItem { text: modelData[1]; on: player.sleepMinutes === modelData[0]; onClicked: player.setSleep(modelData[0]) } }
-                    MenuItem { visible: Sync.active; text: "Leave “" + Sync.groupName + "”"; onClicked: Sync.leave() }
                     MenuItem { text: "Night mode"; on: Settings.nightMode; onClicked: { Settings.nightMode = !Settings.nightMode; player.applySound() } }
                     MenuItem { text: "Playback information"; on: player.statsShown; onClicked: player.statsShown = !player.statsShown }
+                }
+                // watching with others (in the audio and subtitles pop-up too: not every look has a settings button)
+                Column {
+                    visible: (menus.open === "tracks" || menus.open === "settings") && (Sync.active || menus.canShare); width: parent.width; topPadding: 12
+                    MenuItem { visible: menus.canShare; text: "Let others join"; onClicked: { Sync.share(player.item); player.menu = "" } }
+                    MenuItem { visible: Sync.active; text: "Leave “" + Sync.groupName + "”"; onClicked: Sync.leave() }
                 }
                 // what plays next
                 Column {
