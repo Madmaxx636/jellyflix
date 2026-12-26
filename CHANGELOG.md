@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.14 (2026-12-25)
 
 ### Added
 - A "Trailer" button on a title that has one; it opens in your web browser.
