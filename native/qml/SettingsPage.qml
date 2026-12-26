@@ -148,10 +148,11 @@ PageBase {
             spacing: 36
             Repeater {
                 id: secs
-                model: page.sections
+                // counted, so a changed setting updates the rows in place; rebuilding them would drop the keyboard's place
+                model: page.sections.length
                 delegate: Item {
                     id: sec
-                    readonly property var section: modelData
+                    readonly property var section: page.sections[index]
                     readonly property real maxW: page.layout === "cards" ? 880 : (page.layout === "sidebar" ? 860 : (page.layout === "list" ? 760 : 1000))
                     width: sectionList.width; height: block.height
                     Column {
@@ -181,10 +182,10 @@ PageBase {
                                         font.weight: page.layout === "sidebar" ? Font.Light : Font.Bold; font.letterSpacing: page.layout === "sidebar" ? 3 : (page.layout === "list" ? 1.5 : 0)
                                     }
                                     Repeater {
-                                        model: section.rows
+                                        model: section.rows.length
                                         delegate: Rectangle {
                                             id: row
-                                            readonly property var def: modelData
+                                            readonly property var def: section.rows[index]
                                             width: parent.width; height: Math.max(58, rowCol.implicitHeight + 28)
                                             radius: page.layout === "list" ? 10 : 0
                                             color: page.layout === "list" ? Theme.surface : "transparent"
@@ -198,8 +199,8 @@ PageBase {
                                                 id: control
                                                 anchors.right: parent.right; anchors.rightMargin: page.layout === "list" ? 20 : 0; anchors.verticalCenter: parent.verticalCenter
                                                 width: def.kind === "toggle" ? 48 : (def.kind === "select" ? sel.width : (def.kind === "button" ? bt.width : Math.min(440, vt.implicitWidth))); height: 36
-                                                Toggle { visible: def.kind === "toggle"; checked: def.kind === "toggle" ? Settings[def.prop] : false; anchors.verticalCenter: parent.verticalCenter; onToggled: v => page.apply(def, v) }
-                                                Select { id: sel; visible: def.kind === "select"; options: def.options || []; value: def.kind === "select" ? page.valueOf(def) : null; onPicked: v => page.apply(def, v) }
+                                                Toggle { objectName: "toggle-" + def.id; visible: def.kind === "toggle"; checked: def.kind === "toggle" ? Settings[def.prop] : false; anchors.verticalCenter: parent.verticalCenter; onToggled: v => page.apply(def, v) }
+                                                Select { id: sel; objectName: "choice-" + def.id; visible: def.kind === "select"; options: def.options || []; value: def.kind === "select" ? page.valueOf(def) : null; onPicked: v => page.apply(def, v) }
                                                 Btn { id: bt; visible: def.kind === "button"; text: def.text || ""; danger: !!def.danger; enabled: !def.disabled; small: true; onClicked: page.act(def.action) }
                                                 Text { id: vt; visible: def.kind === "value"; width: Math.min(440, implicitWidth); text: def.text || ""; color: Theme.muted; font.pixelSize: 15; elide: Text.ElideMiddle; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignRight }
                                             }

@@ -36,9 +36,14 @@ Item {
 
     function signIn() {
         check("login: the sign-in page is showing when nobody is signed in", app.loginPage.visible && Api.session === null)
+        until("keys: the sign-in page starts in the first box to fill in", () => app.activeFocusItem === child("server"), signInByKeys, 3000)
+    }
+    function signInByKeys() {
         child("server").text = Backend.testServer
         child("user").text = "demo"
         child("password").text = "demo"
+        child("user").forceActiveFocus(Qt.TabFocusReason); press(Qt.Key_Down)
+        check("keys: the arrows move between the sign-in fields", app.activeFocusItem === child("password"), "" + app.activeFocusItem)
         app.loginPage.submit()
         until("login: signing in with a username and password works", () => Api.session !== null && app.signedIn, home)
     }
@@ -251,6 +256,20 @@ Item {
             })
         })
     }
+    function seasonList(then) {
+        app.playerPage.menu = "episodes"
+        later(600, function () {
+            find(find(app.playerPage, "season"), "open").clicked(null)
+            later(500, function () {
+                press(Qt.Key_Escape)
+                later(500, function () {
+                    check("keys: after its season list the player still has the keyboard", app.playerPage.activeFocus, "" + app.activeFocusItem)
+                    app.playerPage.menu = ""
+                    then()
+                })
+            })
+        })
+    }
     function queueing(show) {
         Queue.clear()
         Api.episodes(show.Id, function (eps) {
@@ -258,7 +277,7 @@ Item {
             until("queue: Play all starts the first video and lines up the rest", () => app.playerPage.active && app.playerPage.plan !== null && Queue.list.length === eps.length - 1, function () {
                 check("queue: the next one comes from the list", app.playerPage.upNext !== null && app.playerPage.upNext.Id === eps[1].Id, Queue.list.length + " waiting")
                 app.playerPage.playNext()
-                until("queue: Next plays it", () => app.playerPage.plan !== null && app.playerPage.item.Id === eps[1].Id, function () {
+                until("queue: Next plays it", () => app.playerPage.plan !== null && app.playerPage.item.Id === eps[1].Id, function () { seasonList(function () {
                     app.playerPage.leave()
                     check("queue: leaving a Play all empties it", Queue.list.length === 0)
                     Queue.add([eps[2]]); Queue.addNext([eps[3]])
@@ -274,7 +293,7 @@ Item {
                         check("queue: shuffling keeps every video", Queue.shuffled(videos).map(v => v.Id).sort().join() === videos.map(v => v.Id).sort().join(), videos.length + " videos")
                         closing()
                     })
-                })
+                }) })
             })
         })
     }
@@ -339,7 +358,126 @@ Item {
                 app.moveFocus("left")
                 check("keys: and back again", app.activeFocusItem === first)
                 second.forceActiveFocus(); second.clicked(null)
-                until("keys: Enter opens what has the focus", () => page("browse") !== null, function () { accounts() })
+                until("keys: Enter opens what has the focus", () => page("browse") !== null, function () { keyboardMenus() })
+            })
+        })
+    }
+    // drop-downs and the menus in the top bar work from the keyboard too
+    function press(key) { Backend.testKey(app, key) }
+    function find(item, name) {
+        if (!item) return null
+        if (item.objectName === name) return item
+        for (var i = 0; i < item.children.length; i++) { var hit = find(item.children[i], name); if (hit) return hit }
+        return null
+    }
+    function inside(item, name) {
+        for (var p = item; p; p = p.parent) if (p.objectName === name) return true
+        return false
+    }
+    function keyboardMenus() {
+        Nav.navigate("movies", {})
+        until("keys: a page with drop-downs", () => page("browse") && page("browse").values.ratings.length > 1 && !page("browse").loading && findCards(page("browse"), []).length > 0, function () {
+            Queue.clear()
+            var card = findCards(page("browse"), [])[0]
+            card.forceActiveFocus(Qt.TabFocusReason)
+            press(Qt.Key_Menu)
+            later(400, function () {
+                for (var i = 0; i < 9 && !(app.activeFocusItem && app.activeFocusItem.text === "Add to queue"); i++) press(Qt.Key_Down)
+                press(Qt.Key_Return)
+                later(500, function () {
+                    check("keys: a card's menu works from the keyboard", Queue.list.length === 1 && Queue.list[0].Id === card.item.Id, Queue.list.length + " queued")
+                    Queue.clear()
+                    dropDownByKeys()
+                })
+            })
+        })
+    }
+    function dropDownByKeys() {
+        var sel = find(page("browse"), "rating")
+        sel.forceActiveFocus(Qt.TabFocusReason)
+        press(Qt.Key_Return)
+        later(400, function () {
+            press(Qt.Key_Down); press(Qt.Key_Return)
+            later(600, function () {
+                var b = page("browse")
+                check("keys: a drop-down choice can be made with the arrows and Enter", b.rating === b.values.ratings[0], "chose '" + b.rating + "'")
+                check("keys: the focus goes back to the drop-down", app.activeFocusItem === sel, "" + app.activeFocusItem)
+                sel.forceActiveFocus(Qt.TabFocusReason)
+                press(Qt.Key_Return)
+                later(400, function () {
+                    press(Qt.Key_Escape)
+                    later(400, function () {
+                        check("keys: Escape closes a drop-down and leaves the page where it was", app.activeFocusItem === sel && page("browse") !== null, "" + app.activeFocusItem)
+                        profileByKeys()
+                    })
+                })
+            })
+        })
+    }
+    function profileByKeys() {
+        var me = find(app.uiItem, "profileButton")
+        me.forceActiveFocus(Qt.TabFocusReason)
+        press(Qt.Key_Return)
+        later(400, function () {
+            press(Qt.Key_Down); press(Qt.Key_Down); press(Qt.Key_Return)   // Settings, My List, Downloads
+            later(700, function () {
+                check("keys: the profile menu can be used with the arrows and Enter", page("downloads") !== null, app.stackView.currentItem.objectName)
+                certificateByKeys()
+            })
+        })
+    }
+    function certificateByKeys() {
+        var box = Qt.createQmlObject('import Jellyflix; CertDialog {}', app.contentItem), trusted = false
+        box.trusted.connect(function () { trusted = true })
+        box.cert = { fingerprint: "AB:CD", subject: "test", issuer: "test" }
+        box.open()
+        later(500, function () {
+            var start = app.activeFocusItem.objectName
+            press(Qt.Key_Right)
+            var over = app.activeFocusItem.objectName
+            press(Qt.Key_Left); press(Qt.Key_Return)
+            later(500, function () {
+                check("keys: the certificate question starts on Cancel", start === "cancel", start)
+                check("keys: the arrows move between its buttons, and Enter presses one", over === "trust" && !box.visible && !trusted, over)
+                box.destroy()
+                settingsByKeys()
+            })
+        })
+    }
+    function settingsByKeys() {
+        Nav.navigate("settings", {})
+        until("keys: the settings page opens", () => page("settings"), function () {
+            later(400, function () {
+                var t = find(page("settings"), "toggle-autoplayNext"), was = Settings.autoplayNext
+                t.forceActiveFocus(Qt.TabFocusReason)
+                press(Qt.Key_Return)
+                later(300, function () {
+                    check("keys: Enter flips a setting", Settings.autoplayNext === !was)
+                    press(Qt.Key_Down)
+                    check("keys: and the arrows carry on from there", app.activeFocusItem !== null && app.activeFocusItem !== t && app.activeFocusItem.activeFocusOnTab === true, "" + app.activeFocusItem)
+                    Settings.autoplayNext = was
+                    soundByKeys()
+                })
+            })
+        })
+    }
+    // choosing a sound output redraws the settings list, which must not leave the keyboard with nowhere to be
+    function soundByKeys() {
+        var before = Settings.audioDevice
+        Settings.audioDevice = "test-output"   // so the list has a second entry wherever this runs
+        later(400, function () {
+            find(page("settings"), "choice-audioDevice").forceActiveFocus(Qt.TabFocusReason)
+            press(Qt.Key_Return)
+            later(400, function () {
+                press(Qt.Key_Up); press(Qt.Key_Return)
+                later(600, function () {
+                    check("keys: a setting's drop-down works", Settings.audioDevice !== "test-output" && Settings.audioDevice !== "true", "" + Settings.audioDevice)
+                    check("keys: the keyboard stays on a setting when choosing it redraws the list", app.activeFocusItem !== null && app.activeFocusItem.objectName === "choice-audioDevice", "" + app.activeFocusItem)
+                    press(Qt.Key_Down)
+                    check("keys: and the next arrow goes to the next setting", app.activeFocusItem !== null && app.activeFocusItem.objectName === "choice-audioLang", "" + app.activeFocusItem)
+                    Settings.audioDevice = before
+                    accounts()
+                })
             })
         })
     }
@@ -355,6 +493,23 @@ Item {
             })
         })
     }
+    // presses a key until [done], a moment apart as a person would, so newly shown rows have been laid out
+    function pressUntil(key, done, left, then) {
+        if (done() || left === 0) return then()
+        press(key)
+        later(80, function () { pressUntil(key, done, left - 1, then) })
+    }
+    function musicBarByKeys(then) {
+        later(600, function () {
+            findCards(page("home"), [])[0].forceActiveFocus(Qt.TabFocusReason)
+            pressUntil(Qt.Key_Down, () => inside(app.activeFocusItem, "miniPlayer"), 40, function () {
+                check("keys: the arrows reach the music bar", inside(app.activeFocusItem, "miniPlayer"), "" + app.activeFocusItem)
+                press(Qt.Key_Up)
+                check("keys: and leave it again", app.activeFocusItem !== null && !inside(app.activeFocusItem, "miniPlayer"), "" + app.activeFocusItem)
+                then()
+            })
+        })
+    }
     function music() {
         Nav.navigate("library", { view: { Id: "lib-music", Name: "Music", CollectionType: "music" } })
         until("music: a music library lists its albums", () => page("music") && page("music").items.length === 6, function () {
@@ -365,7 +520,8 @@ Item {
                     Music.play(page("album").tracks, 0, false)
                     until("music: a song plays", () => Music.playing && app.videoItem.position > 0.5 && app.videoItem.duration > 10, function () {
                         Nav.navigate("home", {})
-                        until("music: it keeps playing while you browse", () => page("home") && Music.playing && !app.playerPage.active, function () {
+                        until("music: it keeps playing while you browse", () => page("home") && Music.playing && !app.playerPage.active && findCards(page("home"), []).length > 0, function () {
+                            musicBarByKeys(function () {
                             app.videoItem.seek(11.5)
                             until("music: the next song follows on its own", () => Music.index === 1, function () {
                                 Music.toggle()
@@ -374,6 +530,7 @@ Item {
                                     check("music: stopping clears it", !Music.active)
                                     liveTv()
                                 })
+                            })
                             })
                         })
                     })

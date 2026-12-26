@@ -101,8 +101,8 @@ ApplicationWindow {
             visible: win.signedIn
             focus: true
             Keys.onPressed: event => {
-                var dir = event.key === Qt.Key_Left ? "left" : event.key === Qt.Key_Right ? "right" : event.key === Qt.Key_Up ? "up" : event.key === Qt.Key_Down ? "down" : ""
-                if (dir && !(event.modifiers & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier))) event.accepted = win.moveFocus(dir)
+                var dir = Arrows.dirOf(event)
+                if (dir) event.accepted = win.moveFocus(dir)
             }
             StackView {
                 id: stack
@@ -126,7 +126,7 @@ ApplicationWindow {
                 query: win.route === "search" && stack.currentItem && stack.currentItem.q !== undefined ? stack.currentItem.q : ""
                 onSearch: text => win.searchFor(text)
             }
-            MiniPlayer { visible: Music.active; anchors.bottom: parent.bottom; width: parent.width }
+            MiniPlayer { id: mini; visible: Music.active; anchors.bottom: parent.bottom; width: parent.width }
         }
 
         // a short message at the bottom (a change the server refused, a reset)
@@ -330,7 +330,7 @@ ApplicationWindow {
         if (route === "search" && stack.currentItem) { stack.currentItem.q = text; if (stack.currentItem.navSpec) stack.currentItem.navSpec.p.q = text; return }
         open("search", { q: text })
     }
-    function moveFocus(dir) { return Arrows.move(shell, [stack.currentItem, nav], win.activeFocusItem, dir, Theme.navH) }
+    function moveFocus(dir) { return Arrows.move(shell, [stack.currentItem, nav, mini], win.activeFocusItem, dir, Theme.navH, mini.visible ? mini.height : 0) }
     // after a page is replaced or the video closes, the keyboard must still have somewhere to be
     function reclaimFocus() { if (signedIn && !player.active) shell.forceActiveFocus() }
     Connections { target: stack; function onCurrentItemChanged() { Qt.callLater(function () { if (!win.activeFocusItem || !win.activeFocusItem.visible || win.activeFocusItem === win.contentItem) win.reclaimFocus() }) } }

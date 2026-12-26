@@ -12,6 +12,7 @@
 #include <QDateTime>
 #include <QJSEngine>
 #include <QJsonDocument>
+#include <QKeyEvent>
 #include <QRegularExpression>
 #include <QNetworkReply>
 #include <QFileInfo>
@@ -157,6 +158,13 @@ bool Backend::fileExists(const QString &path) const { return !path.isEmpty() && 
 
 void Backend::removeFile(const QString &path) {
     if (QFileInfo(path).absolutePath() == QFileInfo(downloadsDir()).absoluteFilePath()) QFile::remove(path);
+}
+
+void Backend::testKey(QQuickWindow *window, int key) const {
+    if (!testMode() || !window) return;
+    QKeyEvent press(QEvent::KeyPress, key, Qt::NoModifier), release(QEvent::KeyRelease, key, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &press);
+    QCoreApplication::sendEvent(window, &release);
 }
 
 void Backend::request(const QString &method, const QString &url, const QString &body, const QString &token, const QJSValue &callback) {

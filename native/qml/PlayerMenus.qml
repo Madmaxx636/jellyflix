@@ -93,7 +93,7 @@ Item {
                     visible: menus.open === "episodes"; width: parent.width
                     Item { width: parent.width; height: 56
                         Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: player.item && player.item.SeriesName ? player.item.SeriesName : Theme.words.episodes; color: "white"; font.pixelSize: 17; font.bold: true }
-                        Select { anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; value: menus.season; onPicked: v => menus.season = v
+                        Select { objectName: "season"; anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter; value: menus.season; onPicked: v => menus.season = v
                             options: menus.seasons.map(s => ({ value: s, label: s === 0 ? "Specials" : "Season " + s })) }
                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(1, 1, 1, 0.12) } }
                     Repeater {

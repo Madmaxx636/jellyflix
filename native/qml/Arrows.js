@@ -2,6 +2,12 @@
 // Moving between things with the arrow keys (or a remote's direction pad): the nearest one in that direction gets the focus,
 // and the page scrolls to keep it in view.
 
+// which way an arrow key points, or "" for any other key (or an arrow held with Alt, Ctrl or the system key)
+function dirOf(event) {
+    if (event.modifiers & (Qt.AltModifier | Qt.ControlModifier | Qt.MetaModifier)) return ""
+    return event.key === Qt.Key_Left ? "left" : event.key === Qt.Key_Right ? "right" : event.key === Qt.Key_Up ? "up" : event.key === Qt.Key_Down ? "down" : ""
+}
+
 function collect(item, out) {
     if (!item || !item.visible || !item.enabled || item.opacity === 0) return out
     if (item.activeFocusOnTab && item.width > 0 && item.height > 0) out.push(item)
@@ -35,13 +41,14 @@ function nearest(from, list, root, dir) {
 }
 
 // scrolls every scrolling area around the item so that it can be seen
-function reveal(item, topRoom) {
+function reveal(item, topRoom, bottomRoom) {
+    var low = bottomRoom || 0
     for (var p = item.parent; p; p = p.parent) {
         if (p.contentY === undefined || !p.contentItem) continue
         var r = item.mapToItem(p.contentItem, 0, 0, item.width, item.height)
         if (p.contentHeight > p.height + 1) {
             if (r.y < p.contentY + topRoom) p.contentY = Math.max(p.originY, r.y - topRoom - 20)
-            else if (r.y + r.height > p.contentY + p.height - 20) p.contentY = Math.min(p.originY + p.contentHeight - p.height, r.y + r.height - p.height + 40)
+            else if (r.y + r.height > p.contentY + p.height - low - 20) p.contentY = Math.min(p.originY + p.contentHeight - p.height, r.y + r.height - p.height + low + 40)
         }
         if (p.contentWidth > p.width + 1) {
             var left = p.leftMargin || 0, right = p.rightMargin || 0
@@ -52,7 +59,7 @@ function reveal(item, topRoom) {
 }
 
 /// `areas` are searched in order: the page first, then what floats over it (the top bar).
-function move(root, areas, current, dir, topRoom) {
+function move(root, areas, current, dir, topRoom, bottomRoom) {
     var all = areas.map(a => collect(a, []))
     var known = current && all.some(l => l.indexOf(current) >= 0)
     var next = null
@@ -64,6 +71,6 @@ function move(root, areas, current, dir, topRoom) {
     }
     if (!next) return false
     next.forceActiveFocus(Qt.TabFocusReason)
-    reveal(next, topRoom)
+    reveal(next, topRoom, bottomRoom)
     return true
 }

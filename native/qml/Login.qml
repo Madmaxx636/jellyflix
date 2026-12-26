@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Jellyflix
+import "Arrows.js" as Arrows
 
 /// The sign-in screen: "Who's watching?" profiles for the remembered server, and the form.
 Flickable {
@@ -46,7 +47,14 @@ Flickable {
             Api.publicUsers(f.server, function (users) { profileServer = f.server; profiles = users })
         })
     }
-    Component.onCompleted: { if (server.text) lookUp() }
+    // the arrows (or a remote) move between the people, the boxes and the button, starting in the first box still to fill in
+    Keys.onPressed: event => {
+        var dir = Arrows.dirOf(event)
+        if (dir) event.accepted = Arrows.move(page, [page], page.Window.activeFocusItem, dir, 0)
+    }
+    function takeFocus() { if (visible) (server.text.trim() ? user : server).forceActiveFocus() }
+    onVisibleChanged: if (visible) Qt.callLater(takeFocus)
+    Component.onCompleted: { if (server.text) lookUp(); Qt.callLater(takeFocus) }
 
     CertDialog { id: certs; onTrusted: page.submit() }
 

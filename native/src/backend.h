@@ -4,6 +4,7 @@
 #include <QObject>
 #include <QNetworkReply>
 #include <QPointer>
+#include <QQuickWindow>
 #include <QSettings>
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
@@ -71,6 +72,8 @@ public:
     Q_INVOKABLE void setSetting(const QString &key, const QVariant &value);
     Q_INVOKABLE void removeSetting(const QString &key);
 
+    /// Presses and releases a key in the window, as a keyboard would. Does nothing outside the self-test.
+    Q_INVOKABLE void testKey(QQuickWindow *window, int key) const;
     Q_INVOKABLE QObject *testFind(QObject *root, const QString &objectName) const { return root ? root->findChild<QObject *>(objectName) : nullptr; }
     Q_INVOKABLE QStringList externalPlayers() const;
     Q_INVOKABLE bool openExternal(const QString &player, const QString &url, const QString &title);

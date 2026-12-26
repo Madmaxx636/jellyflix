@@ -22,7 +22,8 @@
 - Search finds episodes.
 - Grids can be filtered by decade, age rating and picture quality, and have an A–Z bar when sorted by name.
 - Watched ticks and progress bars on posters, updated as soon as you stop a video.
-- The arrow keys (or a remote's direction pad) move around every page, and Enter opens what is highlighted.
+- The arrow keys (or a remote's direction pad) move around every page, menu and drop-down, including the sign-in screen
+  and the music bar, and Enter picks what is highlighted. The sign-in screen starts in the first box still to fill in.
 - Several servers and accounts: "Switch profile" keeps you signed in, and the sign-in screen lists everyone on this computer.
 - Music libraries: albums, artists and songs, with a player bar that keeps going while you browse.
 - Live TV: what is on each channel, a guide with recording and cancelling, and your recordings.

@@ -26,22 +26,31 @@ Item {
     }
     Text { id: text; anchors.verticalCenter: parent.verticalCenter; x: 12; width: parent.width - 36; text: sel.current; color: "white"; font.pixelSize: 14; elide: Text.ElideRight }
     Icon { anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: 10; name: "chevron"; size: 14; color: Theme.muted }
-    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pop.opened ? pop.close() : pop.open() }
+    MouseArea { objectName: "open"; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pop.opened ? pop.close() : pop.open() }
     Keys.onReturnPressed: pop.open()
+    Keys.onEnterPressed: pop.open()
     Keys.onSpacePressed: pop.open()
 
     Popup {
         id: pop
+        focus: true   // the arrows move in the list, not on the page behind it
         y: sel.height + 4
+        onAboutToShow: list.currentIndex = Math.max(0, sel.options.findIndex(x => x.value === sel.value))
+        onOpened: { list.forceActiveFocus(); list.positionViewAtIndex(list.currentIndex, ListView.Contain) }
         width: Math.max(sel.width, sel.widest + 36)   // measured from the labels, not from the list: the list's own width follows this one
         height: Math.min(360, list.contentHeight + 12)
         padding: 6
         background: Rectangle { color: "#f2080808"; radius: Theme.radius; border.color: Theme.line }
         contentItem: ListView {
             id: list
-            clip: true; model: sel.options; currentIndex: sel.options.findIndex(x => x.value === sel.value)
+            focus: true; clip: true; model: sel.options
+            onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+            function choose() { var o = sel.options[currentIndex]; pop.close(); if (o) sel.picked(o.value) }
+            Keys.onReturnPressed: choose()
+            Keys.onEnterPressed: choose()
+            Keys.onSpacePressed: choose()
             delegate: Rectangle {
-                width: ListView.view.width; height: 34; color: hover.containsMouse ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
+                width: ListView.view.width; height: 34; color: hover.containsMouse || (ListView.isCurrentItem && ListView.view.activeFocus) ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
                 Text { anchors.verticalCenter: parent.verticalCenter; x: 10; text: modelData.label; color: modelData.value === sel.value ? Theme.accent : "#ddd"; font.pixelSize: 14; font.bold: modelData.value === sel.value }
                 MouseArea { id: hover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { sel.picked(modelData.value); pop.close() } }
             }

@@ -6,6 +6,7 @@ import "Util.js" as Util
 /// The bar along the bottom while music plays.
 Rectangle {
     id: bar
+    objectName: "miniPlayer"
     height: 76; color: "#f2101010"
     Rectangle { width: parent.width; height: 1; color: Theme.line }
     MouseArea { anchors.fill: parent }   // clicks on the bar don't reach the page under it

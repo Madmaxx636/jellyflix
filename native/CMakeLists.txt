@@ -90,6 +90,7 @@ qt_add_qml_module(jellyflix
         qml/LoadError.qml
         qml/CardMenu.qml
         qml/Press.qml
+        qml/NavMenu.qml
         qml/Music.qml
         qml/MusicPage.qml
         qml/AlbumPage.qml
