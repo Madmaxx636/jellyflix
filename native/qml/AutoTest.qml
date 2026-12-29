@@ -876,6 +876,8 @@ Item {
                         app.videoItem.seek(9.5)
                         until("autoplay: after the second, it asks if you're still watching", () => app.playerPage.stillThere && app.videoItem.paused && onScreen(app.playerPage, "askFirst") !== null, function () {
                             check("autoplay: and waits", app.playerPage.item.Id === "s2e2x2" && app.playerPage.countdown === -1, app.playerPage.item.Id)
+                            app.playerPage.pausedAWhile = true      // as three seconds later
+                            check("autoplay: the pause screen stays out of the way of the question", app.playerPage.layout.pausePanel && !find(app.playerPage, "pausePanel").visible)
                             onScreen(app.playerPage, "askFirst").clicked()
                             until("autoplay: Keep watching goes on to the next", () => app.playerPage.item.Id === "s2e2x3" && app.videoItem.position > 0.3 && !app.videoItem.paused, function () {
                                 check("autoplay: and the count starts again", app.playerPage.unattended === 0 && !app.playerPage.stillThere, app.playerPage.unattended)

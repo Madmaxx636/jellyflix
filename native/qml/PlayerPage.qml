@@ -463,7 +463,8 @@ FocusScope {
 
     // ---- the pause panel (Netflix) ----
     Rectangle {
-        visible: player.layout.pausePanel && player.pausedAWhile && player.video.paused && !player.ended && player.menu === ""
+        objectName: "pausePanel"
+        visible: player.layout.pausePanel && player.pausedAWhile && player.video.paused && !player.ended && player.menu === "" && player.asking === null && !player.stillThere
         anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.62)
         Column {
             anchors.verticalCenter: parent.verticalCenter; x: parent.width * 0.12; width: Math.min(640, parent.width * 0.7); spacing: 10
