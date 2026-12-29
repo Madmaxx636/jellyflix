@@ -8,6 +8,14 @@ QtObject {
     property bool ready: false
 
     property bool autoplayNext: true
+    property int nextCountdown: 5            // seconds before the next episode starts by itself
+    property int stillWatching: 0            // ask "Are you still watching?" after this many episodes with nobody touching anything; 0 never
+    property string resumeMode: "resume"     // resume, ask, start: what Play does with something part watched
+    property int skipSeconds: 10             // how far the back and forward buttons jump
+    property string streamQuality: "original" // original, 1080, 720, 480: anything but the first has the server convert
+    property string downloadShows: "original"  // the same choices, for downloaded episodes
+    property string downloadMovies: "original" // and for downloaded movies
+    property int keepNext: 0                 // finishing a downloaded episode swaps it for the next ones, this many; 0 off
     property string skipIntro: "button"      // button, auto, off
     property string audioLang: ""
     property string subtitleMode: "foreign"  // off, foreign, always
@@ -52,7 +60,8 @@ QtObject {
     readonly property var keys: ["autoplayNext", "skipIntro", "audioLang", "subtitleMode", "subtitleLang", "speed", "cardSize", "showHero", "rotateHero",
         "reduceMotion", "scale", "controlsScale", "hoverControls", "controlsHide", "rememberVolume", "subSize", "subColor", "subBackground", "externalPlayer",
         "seasonalStyle", "touchMode", "autoUpdate", "posterTitles", "rowContinue", "rowNextUp", "rowMyList", "rowSeasonal", "rowRecommended", "rowRecent", "rowTopRated", "rowOthers", "genreRows", "hwdec",
-        "preferredVersion", "passthrough", "nightMode", "audioDevice", "subPosition", "subFont", "remoteControl"]
+        "preferredVersion", "passthrough", "nightMode", "audioDevice", "subPosition", "subFont", "remoteControl",
+        "nextCountdown", "stillWatching", "resumeMode", "skipSeconds", "streamQuality", "downloadShows", "downloadMovies", "keepNext"]
     readonly property var defaults: ({})
 
     // A saved value that this version doesn't understand (a hand-edited file, or one from another version) is ignored, so a bad number or an
@@ -61,7 +70,9 @@ QtObject {
         skipIntro: ["button", "auto", "off"], subtitleMode: ["off", "foreign", "always"], hoverControls: ["narrow", "always", "off"],
         cardSize: ["small", "medium", "large"], touchMode: ["auto", "on", "off"], subSize: ["small", "medium", "large", "huge"],
         subColor: ["white", "yellow", "cyan", "green"], subBackground: ["none", "shadow", "dark", "solid"], seasonalStyle: ["classics", "all"], hwdec: ["auto-safe", "auto", "no"],
-        preferredVersion: ["server", "highest", "1080", "720"], subPosition: ["bottom", "raised", "middle", "top"], subFont: ["sans-serif", "serif", "monospace"]
+        preferredVersion: ["server", "highest", "1080", "720"], subPosition: ["bottom", "raised", "middle", "top"], subFont: ["sans-serif", "serif", "monospace"],
+        nextCountdown: [5, 10, 15, 20, 30], stillWatching: [0, 2, 3, 4, 5], resumeMode: ["resume", "ask", "start"], skipSeconds: [5, 10, 15, 30],
+        streamQuality: ["original", "1080", "720", "480"], downloadShows: ["original", "1080", "720", "480"], downloadMovies: ["original", "1080", "720", "480"], keepNext: [0, 1, 2, 3, 5]
     })
     readonly property var ranges: ({ scale: [0.5, 3], controlsScale: [0.5, 3], speed: [0.25, 4], controlsHide: [0, 60], genreRows: [0, 40] })
     function sensible(k, v) {
@@ -123,4 +134,12 @@ QtObject {
     onSubPositionChanged: save()
     onSubFontChanged: save()
     onRemoteControlChanged: { save(); if (ready && Remote.connected) Remote.announce() }
+    onNextCountdownChanged: save()
+    onStillWatchingChanged: save()
+    onResumeModeChanged: save()
+    onSkipSecondsChanged: save()
+    onStreamQualityChanged: save()
+    onDownloadShowsChanged: save()
+    onDownloadMoviesChanged: save()
+    onKeepNextChanged: save()
 }

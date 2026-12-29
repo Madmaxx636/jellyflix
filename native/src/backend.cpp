@@ -104,17 +104,46 @@ void Backend::forgetCertificates() { m_settings.remove("trustedCertificates"); }
 
 QString Backend::downloadsDir() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/downloads"; }
 
-void Backend::saveFile(const QString &url, const QString &name, const QString &token) {
+struct Backend::Download {
+    QString path, token;            // path: where the finished video goes
+    std::unique_ptr<QFile> out;     // and where it is written until then
+    QList<QUrl> pieces;             // one for a file as it is; many for a converted stream
+    int done = 0;
+    qint64 written = 0;
+    QList<QUrl> subtitles;
+    QStringList saved;
+};
+
+// why a part of a download didn't arrive, or "" if it did
+static QString whyNot(QNetworkReply *reply) {
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (reply->error() == QNetworkReply::NoError && status >= 200 && status < 300) return {};
+    if (status == 401 || status == 403) return "This account isn't allowed to download on the server.";
+    // our own cancelling never gets this far, so this one is the time limit
+    if (reply->error() == QNetworkReply::OperationCanceledError) return "The server stopped sending.";
+    return reply->errorString();
+}
+static const char *const diskProblem = "The disk is full or can't be written to.";
+
+bool Backend::beginDownload(const QString &name, const QString &token) {
     cancelFile();
     static const QRegularExpression unsafe("[^A-Za-z0-9_-]");
     QDir().mkpath(downloadsDir());
-    const QString path = downloadsDir() + "/" + QString(name).remove(unsafe) + ".media";
-    auto *file = new QFile(path + ".part", this);
-    if (!file->open(QIODevice::WriteOnly)) { delete file; emit fileDone({}, "Couldn't write to the disk."); return; }
-    QNetworkRequest req{QUrl(url)};
+    auto job = std::make_shared<Download>();
+    job->path = downloadsDir() + "/" + QString(name).remove(unsafe) + ".media";
+    job->token = token;
+    job->out = std::make_unique<QFile>(job->path + ".part");
+    if (!job->out->open(QIODevice::WriteOnly)) { emit fileDone({}, "Couldn't write to the disk.", {}); return false; }
+    m_job = job;
+    return true;
+}
+
+QNetworkReply *Backend::fetchPart(const QUrl &url, const QString &token) {
+    QNetworkRequest req(url);
     req.setRawHeader("Authorization", authorization(token).toUtf8());
     req.setRawHeader("X-Emby-Authorization", authorization(token).toUtf8());
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setTransferTimeout(120000);     // nothing at all for two minutes: give up rather than wait for ever
     QNetworkReply *reply = m_net.get(req);
     m_file = reply;
     const QStringList accepted = trusted();
@@ -123,41 +152,135 @@ void Backend::saveFile(const QString &url, const QString &name, const QString &t
         const QSslCertificate peer = cert.isNull() ? reply->sslConfiguration().peerCertificate() : cert;
         if (!peer.isNull() && accepted.contains(fingerprintOf(peer))) reply->ignoreSslErrors();
     });
-    auto failed = std::make_shared<bool>(false);
-    connect(reply, &QNetworkReply::readyRead, file, [reply, file, failed]() {
-        const QByteArray bytes = reply->readAll();
-        if (file->write(bytes) != bytes.size()) { *failed = true; reply->abort(); }
-    });
-    connect(reply, &QNetworkReply::downloadProgress, this, [this](qint64 got, qint64 total) { emit fileProgress(double(got), double(total)); });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, file, path, failed]() {
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const bool cancelled = reply->property("cancelled").toBool();
-        const bool ok = !*failed && reply->error() == QNetworkReply::NoError && status >= 200 && status < 300;
-        if (ok) file->write(reply->readAll());
-        file->close();
-        reply->deleteLater();
-        if (ok) { QFile::remove(path); file->rename(path); }
-        else file->remove();
-        file->deleteLater();
-        if (cancelled) return;
-        emit fileDone(ok ? path : QString(), ok ? QString()
-            : *failed ? QString("The disk is full or can't be written to.")
-            : status == 401 || status == 403 ? QString("This account isn't allowed to download on the server.")
-            : reply->errorString());
+    connect(reply, &QNetworkReply::finished, reply, &QObject::deleteLater);
+    return reply;
+}
+
+void Backend::saveFile(const QString &url, const QString &name, const QString &token) {
+    if (!beginDownload(name, token)) return;
+    m_job->pieces = {QUrl(url)};
+    nextPiece(m_job);
+}
+
+void Backend::saveStream(const QString &playlist, const QString &name, const QString &token, const QStringList &subtitles) {
+    if (!beginDownload(name, token)) return;
+    for (const QString &s : subtitles) m_job->subtitles << QUrl(s);
+    nextSubtitle(m_job, QUrl(playlist));
+}
+
+void Backend::nextSubtitle(const std::shared_ptr<Download> &job, const QUrl &playlist) {
+    const int i = job->saved.size();
+    if (i >= job->subtitles.size()) { readPlaylist(job, playlist, 0); return; }
+    const QUrl url = job->subtitles.at(i);
+    QNetworkReply *reply = fetchPart(url, job->token);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, job, url, playlist, i]() {
+        if (job != m_job) return;
+        QString saved;
+        if (whyNot(reply).isEmpty()) {
+            static const QRegularExpression plain("^[a-z0-9]{1,6}$");
+            const QString ext = QFileInfo(url.path()).suffix().toLower();
+            QFile file(job->path.chopped(6) + ".sub" + QString::number(i) + "." + (plain.match(ext).hasMatch() ? ext : QString("srt")));
+            const QByteArray bytes = reply->readAll();
+            if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size()) saved = file.fileName();
+        }
+        job->saved << saved;        // a subtitle that can't be had doesn't stop the video
+        nextSubtitle(job, playlist);
     });
 }
 
-void Backend::cancelFile() {
-    if (!m_file) return;
-    m_file->setProperty("cancelled", true);
-    m_file->abort();
+// A master playlist names other playlists; the one it names lists the pieces of the video.
+void Backend::readPlaylist(const std::shared_ptr<Download> &job, const QUrl &url, int depth) {
+    QNetworkReply *reply = fetchPart(url, job->token);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, job, depth]() {
+        if (job != m_job) return;
+        const QString why = whyNot(reply);
+        if (!why.isEmpty()) { endDownload(why); return; }
+        static const QRegularExpression map("URI=\"([^\"]+)\"");
+        QList<QUrl> named;
+        bool master = false, whole = false;
+        const QStringList lines = QString::fromUtf8(reply->readAll()).split('\n', Qt::SkipEmptyParts);
+        for (const QString &raw : lines) {
+            const QString line = raw.trimmed();
+            if (line.startsWith("#EXT-X-STREAM-INF")) master = true;
+            else if (line == "#EXT-X-ENDLIST") whole = true;
+            else if (line.startsWith("#EXT-X-MAP:")) { const auto m = map.match(line); if (m.hasMatch()) named << reply->url().resolved(QUrl(m.captured(1))); }
+            else if (!line.isEmpty() && !line.startsWith('#')) named << reply->url().resolved(QUrl(line));
+        }
+        if (master && !named.isEmpty() && depth < 2) { readPlaylist(job, named.first(), depth + 1); return; }
+        if (!whole || named.isEmpty()) { endDownload("The server didn't send a video that can be saved."); return; }
+        job->pieces = named;
+        nextPiece(job);
+    });
+}
+
+void Backend::nextPiece(const std::shared_ptr<Download> &job) {
+    QNetworkReply *reply = fetchPart(job->pieces.at(job->done), job->token);
+    auto full = std::make_shared<bool>(false);
+    auto keep = [reply, job, full]() {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (status < 200 || status >= 300) return;      // an error page is no part of the video
+        const QByteArray bytes = reply->readAll();
+        if (job->out->write(bytes) != bytes.size()) *full = true;
+    };
+    connect(reply, &QNetworkReply::readyRead, this, [this, reply, job, full, keep]() {
+        if (job != m_job) return;
+        keep();
+        if (*full) reply->abort();
+    });
+    connect(reply, &QNetworkReply::downloadProgress, this, [this, job](qint64 got, qint64 total) {
+        if (job != m_job) return;
+        const int n = job->pieces.size();
+        if (n == 1) { emit fileProgress(double(got), double(total)); return; }
+        // the size of a converted video isn't known until it is all here, so it is judged from the pieces so far
+        emit fileProgress(double(job->written + got), job->done > 0 ? double(job->written) * n / job->done : 0);
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, reply, job, full, keep]() {
+        if (job != m_job) return;
+        QString why = *full ? QString(diskProblem) : whyNot(reply);
+        if (why.isEmpty()) { keep(); if (*full) why = diskProblem; }
+        if (!why.isEmpty()) { endDownload(why); return; }
+        job->written = job->out->size();
+        if (++job->done < job->pieces.size()) nextPiece(job); else endDownload({});
+    });
+}
+
+void Backend::endDownload(QString why) {
+    const std::shared_ptr<Download> job = std::move(m_job);
+    m_job.reset();
     m_file = nullptr;
+    const qint64 size = job->out->size();
+    if (why.isEmpty() && !job->out->flush()) why = diskProblem;
+    job->out->close();
+    if (why.isEmpty()) {
+        QFile::remove(job->path);
+        if (!job->out->rename(job->path)) why = diskProblem;
+    }
+    if (!why.isEmpty()) {
+        job->out->remove();
+        for (const QString &s : job->saved) if (!s.isEmpty()) QFile::remove(s);
+        emit fileDone({}, why, {});
+        return;
+    }
+    emit fileProgress(double(size), double(size));
+    emit fileDone(job->path, {}, job->saved);
+}
+
+void Backend::cancelFile() {
+    if (!m_job) return;
+    const std::shared_ptr<Download> job = std::move(m_job);
+    m_job.reset();                  // what is still on its way sees this and is ignored
+    if (m_file) m_file->abort();
+    m_file = nullptr;
+    job->out->close();
+    job->out->remove();
+    for (const QString &s : job->saved) if (!s.isEmpty()) QFile::remove(s);
 }
 
 bool Backend::fileExists(const QString &path) const { return !path.isEmpty() && QFile::exists(path); }
 
-void Backend::removeFile(const QString &path) {
-    if (QFileInfo(path).absolutePath() == QFileInfo(downloadsDir()).absoluteFilePath()) QFile::remove(path);
+bool Backend::removeFile(const QString &path) {
+    if (QFileInfo(path).absolutePath() != QFileInfo(downloadsDir()).absoluteFilePath()) return true;    // not ours to delete
+    return !QFile::exists(path) || QFile::remove(path);
 }
 
 void Backend::testKey(QQuickWindow *window, int key) const {

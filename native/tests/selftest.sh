@@ -31,11 +31,11 @@ if [ -n "${SELFTEST_SETTINGS:-}" ]; then mkdir -p "$home/.config/jellyflix"; pri
 # QT_FORCE_STDERR_LOGGING: without it Windows drops the results of a program that has no console, and a failure there says nothing
 ( env $render QT_FORCE_STDERR_LOGGING=1 XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" JELLYFLIX_UPDATE_DRYRUN=1 JELLYFLIX_UPDATE_URL="http://127.0.0.1:$port/updates/latest" JELLYFLIX_TEST_SERVER="http://127.0.0.1:$port" HOME="$home" $bus "$app" >"$out" 2>&1; echo $? >"$home/status" ) &
 runner=$!
-for _ in $(seq 1 120); do
+for _ in $(seq 1 300); do
   kill -0 "$runner" 2>/dev/null || break
   sleep 1
 done
-if kill -0 "$runner" 2>/dev/null; then kill "$runner" 2>/dev/null || true; pkill -P "$runner" 2>/dev/null || true; echo "FAIL  the app did not finish in two minutes"; echo 124 >"$home/status"; fi
+if kill -0 "$runner" 2>/dev/null; then kill "$runner" 2>/dev/null || true; pkill -P "$runner" 2>/dev/null || true; echo "FAIL  the app did not finish in five minutes"; echo 124 >"$home/status"; fi
 wait "$runner" 2>/dev/null || true
 { [ -n "${SELFTEST_FULL:-}" ] && cp "$out" "$SELFTEST_FULL"; grep -E "^qml: (PASS|FAIL|=====)|Error|error" "$out"; } | sed 's/^qml: //' || true
 if [ "$(cat "$home/status" 2>/dev/null || echo 1)" != "0" ]; then echo "--- the app's own output ---"; tail -n 25 "$out"; fi

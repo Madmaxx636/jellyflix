@@ -75,8 +75,8 @@ QtObject {
         else if (c === "Unpause") player.setPaused(false)
         else if (c === "PlayPause") player.toggle()
         else if (c === "Seek") player.seekTo(to)
-        else if (c === "Rewind") player.bump(-10)
-        else if (c === "FastForward") player.bump(10)
+        else if (c === "Rewind") player.bump(-player.skip)
+        else if (c === "FastForward") player.bump(player.skip)
         else if (c === "NextTrack") player.playNext()
         else if (c === "PreviousTrack") player.seekTo(0)
     }

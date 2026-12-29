@@ -36,7 +36,8 @@ Item {
                     visible: menus.open === "tracks"; spacing: 24; width: parent.width
                     Column { width: (parent.width - 24) / 2
                         Text { text: "Audio"; color: Theme.muted; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; bottomPadding: 6; leftPadding: 8; font.capitalization: Font.AllUppercase }
-                        Repeater { model: player.tracksOf("audio"); delegate: MenuItem { text: player.trackLabel(modelData); on: modelData.selected; onClicked: player.chooseAudio(modelData) } } }
+                        Repeater { model: player.serverSound.length > 1 ? [] : player.tracksOf("audio"); delegate: MenuItem { text: player.trackLabel(modelData); on: modelData.selected; onClicked: player.chooseAudio(modelData) } }
+                        Repeater { model: player.serverSound.length > 1 ? player.serverSound : []; delegate: MenuItem { text: modelData.DisplayTitle || modelData.Language || "Track"; on: modelData.Index === player.plan.audio; onClicked: player.useSound(modelData) } } }
                     Column { width: (parent.width - 24) / 2
                         Text { text: "Subtitles"; color: Theme.muted; font.pixelSize: 13; font.bold: true; font.letterSpacing: 1; bottomPadding: 6; leftPadding: 8; font.capitalization: Font.AllUppercase }
                         MenuItem { text: "Off"; on: !player.tracksOf("sub").some(t => t.selected); onClicked: player.chooseSubtitle(null) }

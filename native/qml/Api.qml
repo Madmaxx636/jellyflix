@@ -236,13 +236,21 @@ QtObject {
 
     // ----- playing -----
     /// What this player can play: everything. mpv decodes any codec, container, audio and subtitle format itself, so the file is
-    /// always played as it is and the server never converts anything.
+    /// played as it is and the server converts nothing, unless a lower quality was chosen in Settings.
     readonly property var deviceProfile: ({
         Name: "Jellyflix", MaxStreamingBitrate: 400000000, MaxStaticBitrate: 400000000,
         DirectPlayProfiles: [{ Type: "Video" }, { Type: "Audio" }],
         TranscodingProfiles: [], CodecProfiles: [], ContainerProfiles: [],
         SubtitleProfiles: ["srt", "subrip", "ass", "ssa", "vtt", "pgssub", "dvdsub", "dvbsub", "sub", "idx", "smi"].map(f => ({ Format: f, Method: "External" }))
     })
+
+    // A lower quality, for a slow connection or for keeping smaller copies: the server is told the most to send, and converts to fit.
+    readonly property var qualities: ({ "1080": { bitrate: 10000000, width: 1920, height: 1080 }, "720": { bitrate: 4000000, width: 1280, height: 720 }, "480": { bitrate: 1500000, width: 854, height: 480 } })
+    function cappedProfile(cap) {
+        var fits = [{ Condition: "LessThanEqual", Property: "Width", Value: String(cap.width), IsRequired: false }, { Condition: "LessThanEqual", Property: "Height", Value: String(cap.height), IsRequired: false }]
+        return Object.assign({}, deviceProfile, { MaxStreamingBitrate: cap.bitrate, MaxStaticBitrate: cap.bitrate, CodecProfiles: [{ Type: "Video", Conditions: fits }],
+            TranscodingProfiles: [{ Type: "Video", Protocol: "hls", Container: "ts", VideoCodec: "h264", AudioCodec: "aac", Context: "Streaming" }] })
+    }
 
     // The copy to play when the server has several and you didn't choose one (Settings > Preferred version).
     function pickSource(sources) {
@@ -254,13 +262,15 @@ QtObject {
         if (want === "highest") return sorted[0]
         return sorted.find(s => lines(s) <= Number(want) * 1.02) || sorted[sorted.length - 1]
     }
-    // Subtitle files kept beside the video aren't inside the stream, so the player is given each one's address.
-    function sidecars(id, src) {
-        return (src.MediaStreams || []).filter(m => m.Type === "Subtitle" && m.IsExternal).map(function (m) {
+    // an address handed to the player, which sends no sign-in header, has to carry the token itself
+    function withKey(url) { return /[?&]api_?key=/i.test(url) ? url : url + (url.indexOf("?") < 0 ? "?" : "&") + "ApiKey=" + encodeURIComponent(session.token) }
+    // Subtitle files kept beside the video aren't inside the stream, so the player is given each one's address. A converted
+    // stream carries no subtitles at all, so then the server hands over the ones inside the file as well.
+    function sidecars(id, src, converted) {
+        return (src.MediaStreams || []).filter(m => m.Type === "Subtitle" && (m.IsExternal || (!!converted && m.DeliveryMethod === "External" && !!m.DeliveryUrl))).map(function (m) {
             var path = m.DeliveryUrl || "/Videos/" + Util.seg(id) + "/" + Util.seg(src.Id) + "/Subtitles/" + m.Index + "/0/Stream." + (m.Codec === "subrip" ? "srt" : (m.Codec || "srt"))
-            var url = /^https?:/i.test(path) ? path : session.server + path
-            if (!/[?&](api_?key)=/i.test(url)) url += (url.indexOf("?") < 0 ? "?" : "&") + "ApiKey=" + encodeURIComponent(session.token)
-            return { index: m.Index, url: url, title: m.Title || m.DisplayTitle || "Subtitles", lang: m.Language || "" }
+            var url = withKey(/^https?:/i.test(path) ? path : session.server + path)
+            return { index: m.Index, url: url, title: m.Title || m.DisplayTitle || "Subtitles", lang: m.Language || "", text: m.IsTextSubtitleStream !== false }
         })
     }
     // ---- finding subtitles through the server (needs a subtitle plugin there) ----
@@ -271,29 +281,61 @@ QtObject {
     function liveProfile() {
         return Object.assign({}, deviceProfile, { TranscodingProfiles: [{ Type: "Video", Protocol: "hls", Container: "ts", VideoCodec: "h264,hevc,mpeg2video", AudioCodec: "aac,ac3,mp3", Context: "Streaming" }] })
     }
-    function playback(id, cb, sourceId, live) {
+    // Asks the server how a title can be had within `cap` (null: exactly as it is). cb gets { source, playSessionId, converted, audio }
+    // or { error }. A version of the file that already fits the cap is taken as it is. A converted stream holds one sound track,
+    // so the wanted one (a track number or a language) is asked for.
+    function negotiate(id, cap, sourceId, live, audio, cb) {
+        var send = function (source, index, again) {
+            call("POST", "/Items/" + Util.seg(id) + "/PlaybackInfo", {
+                UserId: session.userId, DeviceProfile: live ? liveProfile() : cap ? cappedProfile(cap) : deviceProfile, EnableDirectPlay: true, EnableDirectStream: true,
+                EnableTranscoding: !!live || !!cap, MaxStreamingBitrate: cap ? cap.bitrate : undefined, AudioStreamIndex: index,
+                SubtitleStreamIndex: cap && source ? -1 : undefined, AutoOpenLiveStream: !!live, MediaSourceId: source || undefined
+            }, function (r) {
+                var sources = r.ok && r.data.MediaSources ? r.data.MediaSources : []
+                var src = sources.find(s => s.Id === source) || (cap ? sources.find(s => s.SupportsDirectPlay) : undefined) || pickSource(sources)
+                if (!src) { cb({ error: r.ok ? "The server has nothing to play for this title." : "Couldn't ask the server how to play this (" + (r.status || r.error) + ")." }); return }
+                var converted = !!cap && !src.SupportsDirectPlay && !!src.TranscodingUrl
+                // the server only heeds the sound and subtitle tracks when told which version they belong to, so then it is asked
+                // again: otherwise it may draw its own choice of subtitles into the picture
+                if (converted && !again && (!source || index === undefined)) {
+                    var wanted = index !== undefined ? index : soundTrack(src, audio)
+                    send(src.Id, wanted !== undefined ? wanted : src.DefaultAudioStreamIndex, true); return
+                }
+                cb({ source: src, playSessionId: r.data.PlaySessionId || "", converted: converted,
+                     audio: converted ? (index !== undefined ? index : src.DefaultAudioStreamIndex) : undefined })
+            })
+        }
+        send(sourceId, typeof audio === "number" ? audio : undefined)
+    }
+    // the sound track in the language chosen for this show, or else the one in Settings
+    function soundTrack(src, want) {
+        var lang = typeof want === "string" && want ? want : Settings.audioLang
+        if (!lang) return undefined
+        var m = (src.MediaStreams || []).find(s => s.Type === "Audio" && String(s.Language || "").indexOf(lang.slice(0, 2)) === 0)
+        return m ? m.Index : undefined
+    }
+    // the server stops converting when told to, rather than carrying on for nobody
+    function stopConverting(playSessionId) { if (session && playSessionId) call("DELETE", "/Videos/ActiveEncodings?deviceId=" + encodeURIComponent(Backend.deviceId) + "&playSessionId=" + encodeURIComponent(playSessionId), null, function () {}) }
+
+    function playback(id, cb, sourceId, live, audio) {
         // a downloaded copy plays from disk, with no need to ask the server anything
         var kept = !sourceId && Downloads.ready(id)
-        if (kept) { Qt.callLater(cb, { url: kept.file, source: { Id: id, RunTimeTicks: kept.item.RunTimeTicks, MediaStreams: [] }, playSessionId: "offline", subtitles: [], live: false, liveStreamId: "", offline: true }); return }
-        call("POST", "/Items/" + Util.seg(id) + "/PlaybackInfo", {
-            UserId: session.userId, DeviceProfile: live ? liveProfile() : deviceProfile, EnableDirectPlay: true, EnableDirectStream: true, EnableTranscoding: !!live,
-            AutoOpenLiveStream: !!live, MediaSourceId: sourceId || undefined
-        }, function (r) {
-            var sources = r.ok && r.data.MediaSources ? r.data.MediaSources : []
-            var src = sources.find(s => s.Id === sourceId) || pickSource(sources)
-            if (!src) { cb({ error: r.ok ? "The server has nothing to play for this title." : "Couldn't ask the server how to play this (" + (r.status || r.error) + ")." }); return }
-            var sid = r.data.PlaySessionId || ""
+        if (kept) { Qt.callLater(cb, { url: kept.file, source: { Id: id, RunTimeTicks: kept.item.RunTimeTicks, MediaStreams: [] }, playSessionId: "offline", subtitles: Downloads.subtitles(kept), live: false, liveStreamId: "", offline: true }); return }
+        negotiate(id, live ? null : qualities[Settings.streamQuality] || null, sourceId, live, audio, function (n) {
+            if (n.error) { cb(n); return }
+            var src = n.source, sid = n.playSessionId
             var url = session.server + "/Videos/" + Util.seg(id) + "/stream?static=true&MediaSourceId=" + encodeURIComponent(src.Id) + "&PlaySessionId=" + encodeURIComponent(sid) +
                       "&DeviceId=" + encodeURIComponent(Backend.deviceId) + (src.ETag ? "&Tag=" + encodeURIComponent(src.ETag) : "") + "&ApiKey=" + encodeURIComponent(session.token)
             if (live && src.LiveStreamId) url += "&LiveStreamId=" + encodeURIComponent(src.LiveStreamId)
-            if (live && !src.SupportsDirectPlay && !src.SupportsDirectStream && src.TranscodingUrl) url = session.server + src.TranscodingUrl
-            cb({ url: url, source: src, playSessionId: sid, subtitles: sidecars(id, src), live: !!live, liveStreamId: src.LiveStreamId || "" })
+            if (n.converted || (live && !src.SupportsDirectPlay && !src.SupportsDirectStream && src.TranscodingUrl)) url = withKey(session.server + src.TranscodingUrl)
+            cb({ url: url, source: src, playSessionId: sid, subtitles: sidecars(id, src, n.converted), live: !!live, liveStreamId: src.LiveStreamId || "",
+                 converted: n.converted, quality: n.converted ? Settings.streamQuality : "", audio: n.audio })
         })
     }
 
     function report(kind, id, plan, seconds, paused, done) {
         call("POST", "/Sessions/Playing" + (kind === "Playing" ? "" : "/" + kind), {
-            ItemId: id, MediaSourceId: plan.source.Id, LiveStreamId: plan.liveStreamId || undefined, PlaySessionId: plan.playSessionId, PositionTicks: Math.floor(seconds * 1e7), IsPaused: paused, PlayMethod: "DirectPlay", CanSeek: true
+            ItemId: id, MediaSourceId: plan.source.Id, LiveStreamId: plan.liveStreamId || undefined, PlaySessionId: plan.playSessionId, PositionTicks: Math.floor(seconds * 1e7), IsPaused: paused, PlayMethod: plan.converted ? "Transcode" : "DirectPlay", AudioStreamIndex: plan.audio, CanSeek: true
         }, function (r) { if (done) done(r.ok) })
     }
 }

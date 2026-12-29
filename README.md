@@ -2,7 +2,7 @@
 
 A desktop client for [Jellyfin](https://jellyfin.org) that can look and work like Netflix, Hulu, HBO or Disney+.
 From version 1.0 it is a native program (Qt 6 for the windows, mpv for the video; the code is in `native/`), so every video,
-audio and subtitle format plays as the file it is and the server never converts anything. Releases 0.x were built with
+audio and subtitle format plays as the file it is, and the server converts nothing unless you ask for a lower quality. Releases 0.x were built with
 Electron, React and TypeScript (the code is still in `src/`). Runs on Linux and Windows (the macOS build exists and passes its
 tests, but is not released yet).
 
@@ -32,11 +32,14 @@ each look is modelled on.
 - Music libraries (albums, artists, songs) with a player bar that keeps going while you browse.
 - Live TV: what is on now, a guide with recording, and your recordings.
 - Downloads: films, episodes or whole seasons kept on the computer, playable without the server (if the server lets your
-  account download). Subtitle files kept beside a video are not downloaded with it.
+  account download). Settings > Downloads can keep smaller 1080p, 720p or 480p copies instead, one choice for TV and one
+  for films (the server converts them, and their text subtitles come with them), and can swap each finished episode for
+  the next ones. Subtitle files kept beside a video are not downloaded with an original copy.
 - Watch together (Jellyfin SyncPlay), and remote control from the Jellyfin app on a phone or another client.
 - Others watching (profile menu): with an administrator account, who on your server is watching what right now, what each
   person has watched most, and what is popular with them that you haven't started. Any account sees the watch together
-  groups, and "Let others join" in the player opens one around what you are watching.
+  groups, and "Let others join" in the player opens one around what you are watching. Only people shown on the server's
+  sign-in screen appear, and adult titles (rated X, NC-17 or R-18, from Vivamax, or marked adult) are left out.
 
 **Your list and watched state**
 - A + button on every card, banner and title page saves it to your list (Jellyfin's favourites). It has its own page and
@@ -55,7 +58,7 @@ each look is modelled on.
   delay, zoom to fill, chapters, a play queue, a sleep timer, playback information, night mode, speed, an episode list, a scrub bar with intro and
   credits marked, Skip Intro (a button, or automatic), a "Next episode" card with a countdown and autoplay, and resume
   from where you stopped. Progress is reported back to Jellyfin so Continue Watching stays right.
-- Keys: Space or K play/pause, ←/→ or J/L ±10 s, ↑/↓ volume, M mute, F full screen, C subtitles on/off, N next episode,
+- Keys: Space or K play/pause, ←/→ or J/L back and forward (10 s unless you change it), ↑/↓ volume, M mute, F full screen, C subtitles on/off, N next episode,
   Page Up / Page Down ±1 minute, Home back to the start, , and . for the previous and next chapter, Z / X subtitle
   delay, A zoom to fill, I playback information, Esc closes a menu, leaves full screen, then goes back.
 - A refused or failing stream says so, with a Back button. Media keys
@@ -64,8 +67,11 @@ each look is modelled on.
   wait) and is let go when you pause or leave.
 
 **Settings**
-- Playback: autoplay next episode, skip intros, preferred version and audio language, subtitles (when, language, size,
-  colour, position, lettering), sound output and receiver passthrough, remote control, default speed.
+- Playback: autoplay next episode, its countdown and an optional "Are you still watching?", what to do with something part
+  watched (carry on, ask, or start again), how far the skip buttons jump, streaming quality for a slow connection, skip
+  intros, preferred version and audio language, subtitles (when, language, size, colour, position, lettering), sound
+  output and receiver passthrough, remote control, default speed.
+- Downloads: quality for TV episodes and for films, and how many next episodes to keep ready.
 - Appearance: the look, poster size, featured banner, carousel rotation, reduced motion.
 - Home screen: which rows to show and how many genre rows.
 - Account: who you are and which server; switch profile, sign out, reset settings.
@@ -83,7 +89,7 @@ each look is modelled on.
 - The window remembers its size and place, and starting the app twice brings the open window forward.
 - Touch screens: touching the screen switches to touch controls by itself (bigger buttons, cards that show their buttons
   without hovering, swipeable rows and banner) and moving a mouse switches back. In the player a tap shows or hides the
-  controls and a double tap skips 10 seconds back or forward (or pauses, in the middle). Settings > Touch controls can
+  controls and a double tap skips back or forward (or pauses, in the middle). Settings > Touch controls can
   force it on or off.
 - Updates: see below.
 
@@ -118,14 +124,15 @@ Newer routes (`/UserViews`, `/UserItems/Resume`, `/Items/Latest`, `/Items/{id}`,
   "Trickplay" in the library settings).
 - The window can be as small as 420 px wide, so it fits half a screen; the player and the pages rearrange themselves.
 - Skipping intros and credits needs the markers Jellyfin keeps as media segments (10.10 and later).
-- Every file is played as it is by mpv, whatever its video, audio or subtitle format; the server never converts anything
-  (except that a Live TV channel may be repackaged by the server if it can't be handed over directly).
+- Every file is played as it is by mpv, whatever its video, audio or subtitle format. The server converts only when a
+  lower streaming or download quality is chosen (which needs a server able to do it), and may repackage a Live TV channel
+  it can't hand over directly.
 - A server with a certificate it made itself: the first time, the app shows the certificate and asks whether to trust
   that server. The choice is remembered for that exact certificate (a changed one is asked about again), and Settings > About
   can forget it.
 - Books and photo libraries are hidden.
-- Music, Live TV, downloads, watch together, remote control and "Others watching" have only been checked against the test
-  server, not a real one.
+- Music, Live TV, downloads, the lower streaming and download qualities, watch together, remote control and "Others
+  watching" have only been checked against the test server, not a real one.
 
 ## Android and Google TV
 

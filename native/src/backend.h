@@ -1,5 +1,6 @@
 #pragma once
 #include <QJSValue>
+#include <memory>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QNetworkReply>
@@ -59,11 +60,14 @@ public:
     Q_INVOKABLE void fetchPublic(const QString &url, const QJSValue &callback);
     Q_INVOKABLE QString authorizationFor(const QString &token) const { return authorization(token); }
     Q_INVOKABLE void openUrl(const QString &url);
-    /// Saves [url] into the downloads folder as [name], one file at a time. fileProgress and fileDone report on it.
+    /// Saves [url] into the downloads folder as [name], one download at a time. fileProgress and fileDone report on it.
     Q_INVOKABLE void saveFile(const QString &url, const QString &name, const QString &token);
+    /// The same for a video the server converts: [playlist] is its HLS address, and the pieces are joined into one file.
+    /// [subtitles] are saved beside it first; fileDone names them in the same order, with "" for one that couldn't be had.
+    Q_INVOKABLE void saveStream(const QString &playlist, const QString &name, const QString &token, const QStringList &subtitles);
     Q_INVOKABLE void cancelFile();
     Q_INVOKABLE bool fileExists(const QString &path) const;
-    Q_INVOKABLE void removeFile(const QString &path);   // only inside the downloads folder
+    Q_INVOKABLE bool removeFile(const QString &path);   // only inside the downloads folder; false if it is still there
     Q_INVOKABLE void trustCertificate(const QString &fingerprint);
     Q_INVOKABLE void forgetCertificates();
     Q_INVOKABLE int trustedCertificates() const;
@@ -80,7 +84,7 @@ public:
 
 signals:
     void fileProgress(double got, double total);
-    void fileDone(const QString &path, const QString &error);
+    void fileDone(const QString &path, const QString &error, const QStringList &subtitles);
     /// The installation of an update ended; when it failed, [message] says why.
     void updateInstallFinished(bool ok, const QString &message);
 
@@ -89,7 +93,16 @@ private:
     QStringList trusted() const;
 
     static QString downloadsDir();
-    QPointer<QNetworkReply> m_file;
+
+    struct Download;
+    bool beginDownload(const QString &name, const QString &token);
+    QNetworkReply *fetchPart(const QUrl &url, const QString &token);
+    void nextSubtitle(const std::shared_ptr<Download> &job, const QUrl &playlist);
+    void readPlaylist(const std::shared_ptr<Download> &job, const QUrl &url, int depth);
+    void nextPiece(const std::shared_ptr<Download> &job);
+    void endDownload(QString why);
+    std::shared_ptr<Download> m_job;        // the download under way; anything still arriving for another is ignored
+    QPointer<QNetworkReply> m_file;         // its request in flight
     QNetworkAccessManager m_net;
     mutable QSettings m_settings;
     QString m_deviceId;

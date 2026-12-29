@@ -92,7 +92,7 @@ ApplicationWindow {
             anchors.fill: parent
             visible: !win.signedIn
             notice: win.signedOutWhy
-            onSignedIn: { Qt.callLater(Downloads.pump); Qt.callLater(Downloads.sendUnsent); win.signedIn = true; win.signedOutWhy = ""; Flags.clear(); win.go("home", {}) }
+            onSignedIn: { Qt.callLater(Downloads.pump); Qt.callLater(Downloads.sendUnsent); Qt.callLater(Downloads.tidy); win.signedIn = true; win.signedOutWhy = ""; Flags.clear(); win.go("home", {}) }
         }
 
         Item {
@@ -353,7 +353,11 @@ ApplicationWindow {
         function onOpenTitle(item) { if (item.Type === "TvChannel") { Nav.play(item, {}); return }
             win.open("title", { itemId: Api.openTarget(item) }) }
         function onPlay(item, options) {
-            if (Sync.active && !(options && options.fromSync)) { Sync.play(item, options && options.start !== undefined ? options.start : ((item.UserData && item.UserData.PlaybackPositionTicks) || 0) / 1e7); return }
+            if (Sync.active && !(options && options.fromSync)) {
+                var o = options || {}, part = o.resumeAt !== undefined ? o.resumeAt : ((item.UserData && item.UserData.PlaybackPositionTicks) || 0) / 1e7
+                Sync.play(item, o.start !== undefined ? o.start : Settings.resumeMode === "start" && !o.resume ? 0 : part)
+                return
+            }
             Music.stop(); player.start(item, options)
         }
         function onBack() { win.back() }

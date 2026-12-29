@@ -124,6 +124,9 @@ const artists = ['The Mockers', 'Test Pattern', 'Stand In'].map((Name, i) => ({ 
 const albums = artists.flatMap((a, i) => [1, 2].map(n => ({ Id: `al${i}-${n}`, Name: `${a.Name} Vol. ${n}`, Type: 'MusicAlbum', AlbumArtist: a.Name, artistId: a.Id, ProductionYear: 2000 + n, ImageTags: {}, ord: 920 + i * 2 + n })))
 const songs = albums.flatMap((al, i) => [1, 2, 3, 4].map(n => ({ Id: `${al.Id}-t${n}`, Name: `Song ${n} of ${al.Name}`, Type: 'Audio', Album: al.Name, AlbumId: al.Id, AlbumArtist: al.AlbumArtist, Artists: [al.AlbumArtist], artistId: al.artistId, IndexNumber: n, RunTimeTicks: 12 * SEC, ImageTags: {}, ord: 940 + i * 4 + n })))
 const all = new Map([...artists, ...albums, ...songs].map(x => [x.Id, x]).concat([...movies, ...series, ...boxsets, ...views, ...episodes, ...people].map(x => [x.Id, x])))
+// made for adults, each marked a different way: only other people have them, so "Others watching" must leave them all out
+;[{ Studios: [{ Name: 'VMX' }] }, { OfficialRating: 'PH-R-18' }, { Path: '/media/Movies/Vivamax/ad3.mp4' }, { Tags: ['softcore'] }]
+  .forEach((mark, i) => all.set(`ad${i + 1}`, { Id: `ad${i + 1}`, Name: `Adults only ${i + 1}`, Type: 'Movie', ProductionYear: 2025, RunTimeTicks: 54_000_000_000, ImageTags: {}, BackdropImageTags: [], UserData: {}, ord: 500 + i, ...mark }))
 const get = id => all.get(id) ?? (id.startsWith('x-') ? { Id: id, Name: 'Extra', Type: 'Video', ord: hash(id) % 500 } : undefined)
 const ud = new Map() // id -> { IsFavorite, Played } overrides made through the API
 let logouts = 0 // how many times a client said it was signing out
@@ -135,11 +138,20 @@ const programsOf = ch => [0, 1, 2].map(n => ({ Id: `${ch}-p${n}`, ChannelId: ch,
 const sockets = new Set() // live WebSocket connections
 const syncLog = [] // what was asked of SyncPlay
 let capabilities = null
-// Two other people on the server. Only an administrator is told about them; /__admin?set=0 makes this account an ordinary one.
+// Other people on the server. Only an administrator is told about them; /__admin?set=0 makes this account an ordinary one.
+// The sign-in screen lists `listed` (/__users?listed=u1,u2 changes it); anyone else is a hidden account.
 let admin = true
+const NAMES = { u1: 'demo', u2: 'guest', u3: 'sam', u5: 'secret' }
+let listed = ['u1', 'u2']
+let holding = false // /__hold?on=1: a download sends half the file and then only trickles, like a very slow one
+// What the account may do (/__policy?download=0&convert=0), what was last asked of PlaybackInfo and which conversions were
+// told to stop (/__asked).
+let mayDownload = true, mayConvert = true, lastAsk = null, conversions = 0
+const stopped = []
 const WATCHED = { // user -> [title, times watched]
-  u2: [['s9e1x1', 1], ['s9e1x2', 1], ['s9e1x3', 1], ['m41', 2], ['m43', 1], ['s1e1x1', 1]],
-  u3: [['m43', 4], ['m41', 1]]
+  u2: [['s9e1x1', 1], ['s9e1x2', 1], ['s9e1x3', 1], ['m41', 2], ['m43', 1], ['s1e1x1', 1], ['ad1', 9], ['ad3', 2]],
+  u3: [['m43', 4], ['m41', 1], ['ad2', 5], ['ad4', 5]],
+  u5: [['m44', 10]]
 }
 const wsFrame = s => { const b = Buffer.from(s); const head = b.length < 126 ? Buffer.from([0x81, b.length]) : Buffer.from([0x81, 126, b.length >> 8, b.length & 255]); return Buffer.concat([head, b]) }
 const push = (MessageType, Data) => { for (const s of sockets) s.write(wsFrame(JSON.stringify({ MessageType, Data }))) }
@@ -311,16 +323,20 @@ const handler = async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end() }
 
   let m
-  if (p === '/__reset') { admin = true; syncLog.length = 0; downloaded.clear(); timers.clear(); ud.clear(); stops.clear(); failing.clear(); return text(res, 200, 'ok') }
+  if (p === '/__reset') { admin = true; listed = ['u1', 'u2']; holding = false; mayDownload = true; mayConvert = true; lastAsk = null; stopped.length = 0; syncLog.length = 0; downloaded.clear(); timers.clear(); ud.clear(); stops.clear(); failing.clear(); return text(res, 200, 'ok') }
   // /__fail?match=Genres&status=500 makes every signed-in request whose path contains "Genres" fail with 500 (match= alone
   // means every one, which is how a revoked token looks); /__fail?match=Genres without a status lifts it again.
   if (p === '/__push') { const b = JSON.parse(q.get('message')); push(b.MessageType, b.Data); return text(res, 200, 'ok') }
   if (p === '/__remote') return json(res, { sockets: sockets.size, capabilities, sync: syncLog })
   if (p === '/__admin') { admin = q.get('set') !== '0'; return text(res, 200, 'ok') }
+  if (p === '/__policy') { mayDownload = q.get('download') !== '0'; mayConvert = q.get('convert') !== '0'; return text(res, 200, 'ok') }
+  if (p === '/__asked') return json(res, { playbackInfo: lastAsk, stopped })
+  if (p === '/__hold') { holding = q.get('on') === '1'; return text(res, 200, 'ok') }
+  if (p === '/__users') { listed = q.get('listed').split(','); return text(res, 200, 'ok') }
   if (p === '/__fail') { const frag = q.get('match') ?? ''; if (q.has('status')) failing.set(frag, Number(q.get('status'))); else failing.delete(frag); return text(res, 200, 'ok') }
   if (p === '/__state') return json(res, { ...(ud.get(q.get('id')) ?? {}), stoppedAt: stops.get(q.get('id')), logouts, live: liveLog })
   if (p === '/System/Info/Public') return json(res, { ServerName: 'Mock', Version: MODE === 'modern' ? '12.0.0' : '10.10.0', ProductName: 'Jellyfin Server', Id: 'mockserver' })
-  if (p === '/Users/Public') return json(res, [{ Name: 'demo', Id: 'u1' }, { Name: 'guest', Id: 'u2' }])
+  if (p === '/Users/Public') return json(res, listed.map(id => ({ Name: NAMES[id], Id: id })))
   if (p === '/Users/u1/Images/Primary') { res.writeHead(200, { 'Content-Type': 'image/svg+xml' }); return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="#000"/><circle cx="48" cy="48" r="30" fill="#e8a317"/><rect x="92" width="4" height="96" fill="#fff"/><rect y="92" width="96" height="4" fill="#fff"/></svg>') } // a square picture with a white edge, like a real one can be
   if (p === '/Users/AuthenticateByName' && req.method === 'POST') {
     const b = JSON.parse((await readBody(req)) || '{}')
@@ -337,7 +353,8 @@ const handler = async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=60' })
     return res.end(process.env.MOCK_RGB === '1' ? hslToRgb(art(it, m[2])) : art(it, m[2]))
   }
-  if ((m = p.match(/^\/Videos\/[^/]+\/(seg\d+\.ts)$/i)) && MEDIA) { // real Jellyfin puts the token in segment URLs; the mock does not care
+  if ((m = p.match(/^\/Videos\/[^/]+\/(?:hls1\/main\/)?(seg\d+\.ts)$/i)) && MEDIA) { // real Jellyfin puts the token in segment URLs; the mock does not care
+    for (const [frag, status] of failing) if (frag && p.includes(frag)) return json(res, { error: 'failure made up by the test' }, status)
     const f = path.join(MEDIA, m[1])
     if (!fs.existsSync(f)) { res.writeHead(404); return res.end() }
     res.writeHead(200, { 'Content-Type': 'video/mp2t' })
@@ -358,6 +375,9 @@ const handler = async (req, res) => {
     res.writeHead(range ? 206 : 200, { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': end - start + 1, ...(range ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}) })
     return fs.createReadStream(f, { start, end }).pipe(res)
   }
+  // a stream converted to a lower quality is laid out as the real server does it: a master list, then the list of pieces
+  if (/\/master\.m3u8$/.test(p) && q.get('Capped')) return text(res, 200, `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1280x720\nmain.m3u8${u.search}\n`, 'application/vnd.apple.mpegurl')
+  if (/\/main\.m3u8$/.test(p) && MEDIA) return text(res, 200, fs.readFileSync(path.join(MEDIA, 'index.m3u8'), 'utf8').replace(/^(seg\d+\.ts)$/gm, `hls1/main/$1${u.search}`), 'application/vnd.apple.mpegurl')
   if (/\/master\.m3u8$/.test(p)) {
     const f = path.join(MEDIA, 'index.m3u8')
     return MEDIA && fs.existsSync(f) ? text(res, 200, fs.readFileSync(f), 'application/vnd.apple.mpegurl') : text(res, 404, 'the mock has no media')
@@ -402,16 +422,18 @@ const handler = async (req, res) => {
   if (p === '/LiveStreams/Close') { liveLog.closed++; res.writeHead(204); return res.end() }
   if ((m = p.match(/^\/Items\/(ch\d)\/PlaybackInfo$/)) && req.method === 'POST') { liveLog.opened++; return setTimeout(() => json(res, { PlaySessionId: 'live1', MediaSources: [{ Id: 'live-src', LiveStreamId: 'ls1', SupportsDirectStream: true, MediaStreams: [] }] }), 700) } // a tuner takes a moment
   if ((m = p.match(/^\/(?:Users\/u1\/)?Items\/(ch\d)$/))) return json(res, channels.find(c => c.Id === m[1]))
-  if ((m = p.match(/^\/Items\/([^/]+)\/Download$/)) && MEDIA) { const f = path.join(MEDIA, 'clip.mp4'); res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': fs.statSync(f).size }); return fs.createReadStream(f).pipe(res) }
+  if ((m = p.match(/^\/Items\/([^/]+)\/Download$/)) && MEDIA) { const f = path.join(MEDIA, 'clip.mp4'), size = fs.statSync(f).size; res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': size }); if (holding) { const data = fs.readFileSync(f); let at = size >> 1; res.write(data.subarray(0, at)); const drip = setInterval(() => res.write(data.subarray(at, ++at)), 150); res.on('close', () => clearInterval(drip)); return } return fs.createReadStream(f).pipe(res) }
   if (p === '/Sessions/Capabilities/Full') { capabilities = JSON.parse(await readBody(req)); res.writeHead(204); return res.end() }
   if (p === '/GetUtcTime') return json(res, { RequestReceptionTime: new Date().toISOString(), ResponseTransmissionTime: new Date().toISOString() })
-  if (p === '/Users/Me') return json(res, { Id: 'u1', Name: 'demo', Policy: { IsAdministrator: admin } })
-  if (p === '/Users') return json(res, [{ Id: 'u1', Name: 'demo' }, { Id: 'u2', Name: 'guest', LastActivityDate: '2026-11-18T21:00:00Z' }, { Id: 'u3', Name: 'sam', LastActivityDate: '2026-11-17T09:00:00Z' }, { Id: 'u4', Name: 'gone', Policy: { IsDisabled: true } }])
+  if (p === '/Users/Me') return json(res, { Id: 'u1', Name: 'demo', Policy: { IsAdministrator: admin, EnableContentDownloading: mayDownload } })
+  if (p === '/Videos/ActiveEncodings' && req.method === 'DELETE') { stopped.push(q.get('playSessionId')); res.writeHead(204); return res.end() }
   if (p === '/Sessions' && req.method === 'GET') { // an ordinary account is only told about its own
     const own = { Id: 'sess1', UserId: 'u1', UserName: 'demo', NowPlayingItem: V(get('m9')), PlayState: { PositionTicks: SEC } }
     return json(res, admin ? [own,
       { Id: 'sess2', UserId: 'u2', UserName: 'guest', DeviceName: 'Living room TV', NowPlayingItem: V(get('m45')), PlayState: { PositionTicks: 5 * SEC, IsPaused: false } },
-      { Id: 'sess3', UserId: 'u3', UserName: 'sam', DeviceName: 'Phone' }] : [own])
+      { Id: 'sess3', UserId: 'u3', UserName: 'sam', DeviceName: 'Phone' },
+      { Id: 'sess4', UserId: 'u3', UserName: 'sam', DeviceName: 'Tablet', NowPlayingItem: V(get('ad1')), PlayState: { PositionTicks: SEC } },
+      { Id: 'sess5', UserId: 'u5', UserName: 'secret', DeviceName: 'Office', NowPlayingItem: V(get('m44')), PlayState: { PositionTicks: SEC } }] : [own])
   }
   if (p === '/Items' && q.get('userId') && q.get('userId') !== 'u1') { // someone else's watched list, as the real server allows an administrator
     if (!admin) return json(res, { error: 'forbidden' }, 403)
@@ -470,6 +492,19 @@ const handler = async (req, res) => {
     const sidecar = n => ({ Index: 9 + n, Type: 'Subtitle', Codec: 'srt', Language: 'eng', DisplayTitle: n ? 'English (downloaded)' : 'English (file)', IsExternal: true, DeliveryUrl: `/Videos/${m[1]}/ms1/Subtitles/${9 + n}/0/Stream.srt` })
     const STREAMS = [...ALL_STREAMS, sidecar(0), ...(downloaded.has(m[1]) ? [sidecar(1)] : [])]
     const source = { Id: b.MediaSourceId ?? 'ms1', ETag: 'etag1', Container: 'mp4', RunTimeTicks: 12 * SEC, MediaStreams: STREAMS, DefaultAudioStreamIndex: 1 }
+    lastAsk = b
+    // Told a most it may send (the player's lower qualities), the mock's films count as 1080p: they fit that as they are and
+    // have to be converted for anything less. A converted stream has no subtitles in it, so the text ones get their own address.
+    const cap = b.DeviceProfile?.CodecProfiles?.flatMap(c => c.Conditions ?? []).find(c => c.Property === 'Width')
+    if (cap && Number(cap.Value) >= 1920) return json(res, { PlaySessionId: 'ps1', MediaSources: [{ ...source, SupportsDirectPlay: true, SupportsDirectStream: true, SupportsTranscoding: true }] })
+    if (cap) {
+      const session = `ps-converted-${++conversions}`
+      const given = STREAMS.map(s => s.Type === 'Subtitle' && s.IsTextSubtitleStream !== false
+        ? { ...s, DeliveryMethod: 'External', DeliveryUrl: s.DeliveryUrl ?? `/Videos/${m[1]}/ms1/Subtitles/${s.Index}/0/Stream.srt` } : s)
+      const tq = new URLSearchParams({ Capped: '1', MediaSourceId: 'ms1', PlaySessionId: session, VideoBitRate: String(b.MaxStreamingBitrate), AudioStreamIndex: String(b.AudioStreamIndex ?? 1) })
+      return json(res, { PlaySessionId: session, MediaSources: [{ ...source, MediaStreams: given, SupportsDirectPlay: false, SupportsDirectStream: false, SupportsTranscoding: mayConvert,
+        ...(mayConvert ? { TranscodingUrl: `/videos/${m[1]}/master.m3u8?${tq}`, TranscodingSubProtocol: 'hls', TranscodingContainer: 'ts' } : {}) }] })
+    }
     if ((MODE === 'directplay' || MODE === 'brokendirect' || process.env.MOCK_DIRECT === '1') && b.EnableDirectPlay !== false) return json(res, { PlaySessionId: 'ps1', MediaSources: [{ ...source, SupportsDirectPlay: true, SupportsDirectStream: true, SupportsTranscoding: true }] })
     if (MODE === 'legacy' || MODE === 'oldroutes') return json(res, { PlaySessionId: 'ps1', MediaSources: [source] }) // older servers give no stream address
     const tq = new URLSearchParams({ MediaSourceId: 'ms1', PlaySessionId: 'ps1', VideoCodec: 'h264', AudioCodec: 'aac', SegmentContainer: 'ts' })

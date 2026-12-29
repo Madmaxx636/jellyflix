@@ -24,6 +24,7 @@ PageBase {
         return out
     }
     readonly property var controlSizes: [0.8, 1, 1.25, 1.5, 1.75, 2]
+    readonly property var qualityOptions: [{ value: "original", label: "Original, as the file is" }, { value: "1080", label: "1080p, about 10 Mbit/s" }, { value: "720", label: "720p, about 4 Mbit/s" }, { value: "480", label: "480p, about 1.5 Mbit/s" }]
     function nearest(list, v) { return list.reduce((b, x) => Math.abs(x - v) < Math.abs(b - v) ? x : b, list[0]) }
     function pct(list) { return list.map(v => ({ value: v, label: Math.round(v * 100) + "%" })) }
 
@@ -34,11 +35,18 @@ PageBase {
     readonly property var sections: [
         { id: "playback", label: "Playback", rows: [
             { id: "autoplayNext", label: "Autoplay next episode", hint: "Start the next episode when one ends, after a short countdown.", kind: "toggle", prop: "autoplayNext" },
+            { id: "nextCountdown", label: "Next episode countdown", kind: "select", prop: "nextCountdown", options: [5, 10, 15, 20, 30].map(v => ({ value: v, label: v + " seconds" })) },
+            { id: "stillWatching", label: "Ask if you're still watching", hint: "Stops autoplay when nobody has touched anything for a few episodes.", kind: "select", prop: "stillWatching",
+              options: [{ value: 0, label: "Never" }].concat([2, 3, 4, 5].map(v => ({ value: v, label: "After " + v + " episodes" }))) },
+            { id: "resumeMode", label: "Part watched titles", hint: "What happens when you play something you stopped part way.", kind: "select", prop: "resumeMode",
+              options: [{ value: "resume", label: "Carry on where I left off" }, { value: "ask", label: "Ask me each time" }, { value: "start", label: "Start from the beginning" }] },
+            { id: "skipSeconds", label: "Back and forward buttons", hint: "How far they jump, as do the arrow keys and a double tap.", kind: "select", prop: "skipSeconds", options: [5, 10, 15, 30].map(v => ({ value: v, label: v + " seconds" })) },
             { id: "skipIntro", label: "Skip intros", hint: "Uses the intro and credits markers Jellyfin has for a title.", kind: "select", prop: "skipIntro",
               options: [{ value: "button", label: "Show a Skip button" }, { value: "auto", label: "Skip automatically" }, { value: "off", label: "Never" }] },
             { id: "remoteControl", label: "Allow remote control", hint: "Lets the Jellyfin app on your phone, or another client signed in to this server, start and control what plays here.", kind: "toggle", prop: "remoteControl" },
             { id: "preferredVersion", label: "Preferred version", hint: "Used when the server holds a title in more than one version. You can still pick another on the title's page.", kind: "select", prop: "preferredVersion",
               options: [{ value: "server", label: "Whatever the server lists first" }, { value: "highest", label: "Highest resolution" }, { value: "1080", label: "Up to 1080p" }, { value: "720", label: "Up to 720p" }] },
+            { id: "streamQuality", label: "Streaming quality", hint: "Lower it on a slow connection: the server then converts the video as you watch. Live TV and downloads aren't affected.", kind: "select", prop: "streamQuality", options: qualityOptions },
             { id: "passthrough", label: "Send Dolby and DTS to a receiver", hint: "Passes the sound through untouched. Turn it on only if a receiver or TV that decodes it is connected.", kind: "toggle", prop: "passthrough" },
             { id: "nightMode", label: "Night mode", hint: "Makes quiet parts louder and loud parts quieter.", kind: "toggle", prop: "nightMode" },
             { id: "audioDevice", label: "Sound output", kind: "select", prop: "audioDevice", options: audioOutputs },
@@ -61,6 +69,12 @@ PageBase {
             { id: "subFont", label: "Subtitle lettering", kind: "select", prop: "subFont", options: [{ value: "sans-serif", label: "Plain" }, { value: "serif", label: "Serif" }, { value: "monospace", label: "Typewriter" }] },
             { id: "subBackground", label: "Subtitle background", kind: "select", prop: "subBackground", options: [{ value: "shadow", label: "Outline" }, { value: "dark", label: "Dark box" }, { value: "solid", label: "Black box" }, { value: "none", label: "None" }] }
         ] },
+        { id: "downloads", label: "Downloads", rows: [
+            { id: "downloadShows", label: "TV episode quality", hint: "Smaller copies take less room. The server has to convert them first, so they arrive more slowly.", kind: "select", prop: "downloadShows", options: qualityOptions },
+            { id: "downloadMovies", label: "Movie quality", kind: "select", prop: "downloadMovies", options: qualityOptions },
+            { id: "keepNext", label: "Keep next episodes ready", hint: "When you finish a downloaded episode, it is deleted from this computer and the ones after it are downloaded.", kind: "select", prop: "keepNext",
+              options: [{ value: 0, label: "Off" }, { value: 1, label: "1 episode" }].concat([2, 3, 5].map(v => ({ value: v, label: v + " episodes" }))) }
+        ] },
         { id: "appearance", label: "Appearance", rows: [
             { id: "look", label: "Look", hint: "Switch the whole app between the four styles.", kind: "select", prop: "@look", options: Theme.all.map(l => ({ value: l.id, label: l.label })) },
             { id: "cardSize", label: "Poster size", kind: "select", prop: "cardSize", options: [{ value: "small", label: "Small" }, { value: "medium", label: "Medium" }, { value: "large", label: "Large" }] },
@@ -80,7 +94,7 @@ PageBase {
             { id: "rowRecommended", label: "Recommendations", hint: "Rows like “" + Theme.becauseYouWatched("a title") + "”.", kind: "toggle", prop: "rowRecommended" },
             { id: "rowRecent", label: "Recently added", kind: "toggle", prop: "rowRecent" },
             { id: "rowTopRated", label: Theme.words.topRated, kind: "toggle", prop: "rowTopRated" },
-            { id: "rowOthers", label: "What others watch", hint: "What is playing for other people on your server, and what is popular with them. Needs an administrator account.", kind: "toggle", prop: "rowOthers" },
+            { id: "rowOthers", label: "What others watch", hint: "What is playing for other people on your server, and what is popular with them, without adult titles or hidden accounts. Needs an administrator account.", kind: "toggle", prop: "rowOthers" },
             { id: "genreRows", label: "Genre rows", hint: "How many genres to show as rows.", kind: "select", prop: "genreRows", options: [0, 3, 6, 9, 12].map(v => ({ value: v, label: v === 0 ? "None" : String(v) })) }
         ] },
         { id: "account", label: "Account", rows: [

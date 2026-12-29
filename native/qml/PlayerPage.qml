@@ -26,6 +26,12 @@ FocusScope {
     property bool ended: false
     property bool pausedAWhile: false
     property int countdown: -1
+    property var asking: null           // {at, go} while "carry on or start again?" is up
+    property bool stillThere: false     // "Are you still watching?" is up
+    property int unattended: 0          // episodes the countdown has started since anyone last did anything
+    readonly property int skip: Settings.skipSeconds
+    // a converted stream holds one sound track, so the others are offered from what the server knows about the file
+    readonly property var serverSound: plan && plan.converted ? (plan.source.MediaStreams || []).filter(m => m.Type === "Audio") : []
     property real startAt: 0
     readonly property var layout: Theme.player
     readonly property bool narrow: width < 900
@@ -55,20 +61,19 @@ FocusScope {
         fromList = !!options.fromList
         item = it; plan = null; failure = ""; episodes = []; found = []; searchNote = ""; segments = []; skipped = ({}); nextDismissed = false; ended = false; pausedAWhile = false; countdown = -1; menu = ""
         subDelay = 0; audioDelay = 0; zoomFill = false
+        asking = null; stillThere = false
+        if (!options.auto) attend()
+        Downloads.started(it.Id)
         video.setOption("vid", "auto")
         active = true; shown = true; wake(); forceActiveFocus()
-        var begin = function (full) {
-            if (mine !== attempt) return
-            if (full) item = full
-            if (item.Type === "Episode" && item.SeriesId) Api.episodes(item.SeriesId, e => { if (mine === attempt) episodes = e })
-            Api.segments(it.Id, s => { if (mine === attempt) segments = s })
+        var open = function (from) {
+            var kept = choices[item.SeriesId || item.Id]
             Api.playback(it.Id, function (p) {
                 // backed out (or moved on) before the answer came: a channel the server opened for us still has to be closed
                 if (mine !== attempt) { if (p.liveStreamId) Api.closeLive(p.liveStreamId); return }
                 if (p.error) { failure = p.error; return }
                 plan = p
-                var resume = item.UserData && item.UserData.PlaybackPositionTicks ? item.UserData.PlaybackPositionTicks / 1e7 : 0
-                startAt = p.live ? 0 : options.start !== undefined ? options.start : (resume > 5 ? resume : 0)
+                startAt = p.live ? 0 : from
                 applyVideoOptions()
                 video.setDeinterlace(p.live)
                 if (!Settings.rememberVolume) video.volume = 100
@@ -77,18 +82,43 @@ FocusScope {
                 video.setSpeed(options.fromSync ? 1 : Settings.speed)
                 sidecarsDue = true
                 Api.report("Playing", it.Id, p, startAt, false)
-            }, options.sourceId, item.Type === "TvChannel")
+            }, options.sourceId, item.Type === "TvChannel", kept && kept.audio ? kept.audio.lang : undefined)
+        }
+        var begin = function (full) {
+            if (mine !== attempt) return
+            if (full) item = full
+            if (item.Type === "Episode" && item.SeriesId) Api.episodes(item.SeriesId, e => { if (mine === attempt) episodes = e.length ? e : Downloads.episodesOf(item.SeriesId) })
+            Api.segments(it.Id, s => { if (mine === attempt) segments = s })
+            // where to start: a start that was asked for, or else what Settings says about something part watched
+            var seen = item.UserData && item.UserData.PlaybackPositionTicks ? item.UserData.PlaybackPositionTicks / 1e7 : 0
+            var part = options.resumeAt !== undefined ? options.resumeAt : seen
+            part = part > 5 && item.Type !== "TvChannel" ? part : 0
+            var mode = options.resume ? "resume" : Settings.resumeMode
+            if (mode === "ask" && options.auto) mode = "resume"     // the countdown must not stop at a question
+            if (options.start !== undefined) open(options.start)
+            else if (part && mode === "ask") asking = { at: part, go: open }
+            else open(mode === "start" ? 0 : part)
         }
         // a downloaded video doesn't wait for a server that may be slow to answer, or not there at all
         if (Downloads.ready(it.Id)) Qt.callLater(begin, null); else Api.item(it.Id, begin)
     }
+    // watched to the end (or into the credits): what "Keep next episodes" goes by. A file cut short doesn't count.
+    function watchedThrough() {
+        if (!plan || live || failure !== "" || video.error !== "") return false
+        var full = (plan.source.RunTimeTicks || 0) / 1e7 || duration
+        return full > 0 && (video.position >= full * 0.9 || ((ended || (outro !== null && video.position >= outro.start)) && video.position >= full * 0.75))
+    }
+    function answer(from) { var q = asking; asking = null; if (q) { forceActiveFocus(); q.go(from) } }
     function leave(keepQueue) {
         if (!keepQueue) setSleep(0)
         if (fromList && !keepQueue) Queue.clear()   // leaving a "Play all" ends it; what you queued yourself stays
         attempt++
+        asking = null; stillThere = false
+        if (item && active) Downloads.stopped(item.Id, watchedThrough())
         if (plan) {
             var was = item.Id, at = video.position, offline = !!plan.offline
             if (plan.liveStreamId) Api.closeLive(plan.liveStreamId)
+            if (offline) Downloads.watched(was, at, false)     // kept as not yet told until the server answers
             Api.report("Stopped", was, plan, video.position, video.paused, function (sent) {
                 if (offline) Downloads.watched(was, at, sent)
                 Nav.progressed()
@@ -108,7 +138,7 @@ FocusScope {
         if (!active || !item) { if (!Music.active) MediaSession.clear(); return }
         // "Playing" is also what keeps the screen from going to sleep, so it means a picture that is moving: not paused, no
         // error showing, and not sitting on the end card (the next episode, when there is one, starts through leave() and start()).
-        const moving = !video.paused && failure === "" && video.error === "" && !ended
+        const moving = !video.paused && failure === "" && video.error === "" && !ended && asking === null
         MediaSession.update(moving ? "Playing" : "Paused", nowTitle, nowSub, Api.still(item, 600), duration, video.position, upNext !== null, true)
     }
     Connections {
@@ -121,6 +151,7 @@ FocusScope {
     onDurationChanged: publish()
     onEndedChanged: publish()
     onFailureChanged: publish()
+    onAskingChanged: publish()
     Timer { interval: 2000; repeat: true; running: player.active; onTriggered: player.publish() }
     Connections {
         target: MediaSession
@@ -137,21 +168,45 @@ FocusScope {
     }
     function wake() { shown = true; hideTimer.restart() }
     // What you do to the video. In a "watch together" group it is asked of the server, which does it for everyone.
-    function setPaused(p) { if (Sync.active) Sync.requestPause(p); else video.paused = p }
+    function attend() { unattended = 0 }      // somebody is there
+    function setPaused(p) { attend(); if (stillThere && !p) carryOn(); else if (Sync.active) Sync.requestPause(p); else video.paused = p }
     function seekTo(seconds, quick) {
+        attend()
         if (Sync.active) { if (!quick) Sync.requestSeek(seconds); return }
         if (quick) video.seekQuick(seconds); else video.seek(seconds)
     }
-    function bump(by) { if (Sync.active) Sync.requestSeek(video.position + by); else video.seek(by, true); wake() }
+    function bump(by) { attend(); if (Sync.active) Sync.requestSeek(video.position + by); else video.seek(by, true); wake() }
     function toggle() { setPaused(!video.paused); wake() }
     function toggleFullscreen() { window.visibility = window.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen }
     // the file is closed once it has ended, so playing it again means opening it again (a channel is tuned afresh)
     function replay() { var again = item; leave(true); Nav.play(again, { start: 0 }) }
-    function playNext() {
+    function playNext(auto) {
         if (!upNext) return
         var n = Queue.list.length > 0 ? Queue.take() : nextEp, list = fromList
         leave(true)
-        Nav.play(n, list ? { fromList: true, start: 0 } : {})
+        Nav.play(n, list ? { fromList: true, start: 0, auto: !!auto } : { auto: !!auto })
+    }
+    // the countdown ran out. After a few of those with nobody touching anything, ask before going on.
+    function advance() {
+        if (Settings.stillWatching > 0 && unattended + 1 >= Settings.stillWatching && !Sync.active) { stillThere = true; countdown = -1; video.paused = true; wake(); return }
+        unattended++
+        playNext(true)
+    }
+    function carryOn() { stillThere = false; attend(); playNext() }
+    // a converted stream has one sound track; choosing another asks the server again, from where you are
+    function useSound(stream) {
+        var mine = attempt, was = plan, at = video.position, id = item.Id
+        remember("audio", { lang: stream.Language, title: stream.Title })
+        menu = ""
+        Api.playback(id, function (p) {
+            if (mine !== attempt || p.error) return
+            Api.report("Stopped", id, was, at, false)
+            plan = p
+            video.load(p.url, at)
+            video.setSpeed(Settings.speed)
+            sidecarsDue = true
+            Api.report("Playing", id, p, at, false)
+        }, was.source.Id, false, stream.Index)
     }
     function tracksOf(type) { return (video.tracks || []).filter(t => t.type === type) }
     function trackLabel(t) {
@@ -229,7 +284,7 @@ FocusScope {
                  ["Decoding", v.hwdec && v.hwdec !== "no" ? "Hardware (" + v.hwdec + ")" : "Processor"],
                  ["Frames dropped", (v.info("frame-drop-count") || "0") + " shown late, " + (v.info("decoder-frame-drop-count") || "0") + " not decoded"],
                  ["Buffered ahead", Number(v.info("demuxer-cache-duration") || 0).toFixed(0) + " s"],
-                 ["Source", "Direct play, as the file is"]]
+                 ["Source", plan && plan.converted ? "Converted by the server, " + plan.quality + "p" : "Direct play, as the file is"]]
     }
     Timer { interval: 1000; repeat: true; running: player.active && player.statsShown; triggeredOnStart: true; onTriggered: player.readStats() }
 
@@ -275,7 +330,7 @@ FocusScope {
         choices[choiceKey] = mine
     }
     function chooseAudio(t) { remember("audio", t); video.setAudioTrack(t.id) }
-    function chooseSubtitle(t) { remember("sub", t); video.setSubtitleTrack(t ? t.id : 0) }
+    function chooseSubtitle(t) { lateSubs = false; remember("sub", t); video.setSubtitleTrack(t ? t.id : 0) }
     function likeChoice(tracks, choice) {
         return tracks.find(t => (t.lang || "") === choice.lang && (t.title || "") === choice.title) || (choice.lang ? tracks.find(t => t.lang === choice.lang) : undefined)
     }
@@ -283,35 +338,51 @@ FocusScope {
     // pick the first audio and subtitle tracks the way the settings say, once the file's tracks are known
     property bool defaultsApplied: false
     property bool sidecarsDue: false
+    property bool lateSubs: false      // subtitle files are still on their way into the player
+    function pickSubtitle(sound) {
+        var subs = tracksOf("sub"), chosen = sound || tracksOf("audio").find(t => t.selected), mine = choices[choiceKey] || {}
+        if (mine.sub === null) { video.setSubtitleTrack(0); return }
+        var wantedSub = mine.sub ? likeChoice(subs, mine.sub) : undefined
+        if (wantedSub) { video.setSubtitleTrack(wantedSub.id); return }
+        var same = chosen && chosen.lang && Settings.subtitleLang && String(chosen.lang).indexOf(Settings.subtitleLang.slice(0, 2)) === 0
+        var want = Settings.subtitleMode === "always" || (Settings.subtitleMode === "foreign" && !same)
+        if (!want) { video.setSubtitleTrack(0); return }
+        var match = subs.find(t => t.lang && String(t.lang).indexOf(Settings.subtitleLang.slice(0, 2)) === 0 && !t.forced) || subs.find(t => t.lang && String(t.lang).indexOf(Settings.subtitleLang.slice(0, 2)) === 0)
+        video.setSubtitleTrack(match ? match.id : 0)
+    }
+    // a converted stream or a smaller copy has all its subtitles in files beside it: choose again once they are in
+    function settleSubtitles() { lateSubs = false; if (!tracksOf("sub").some(t => t.selected)) pickSubtitle() }
+    Timer { id: lateTimer; interval: 5000; onTriggered: if (player.lateSubs && player.plan) player.settleSubtitles() }
     Connections {
         target: player.video
         // subtitle files can only be added once the video itself is open
-        function onStarted() { if (Sync.active) Sync.loaded(); if (player.sidecarsDue && player.plan) { player.sidecarsDue = false; player.addSidecars(player.plan.subtitles) } }
+        function onStarted() {
+            if (Sync.active) Sync.loaded()
+            if (player.sidecarsDue && player.plan) {
+                player.sidecarsDue = false
+                player.lateSubs = player.plan.subtitles.length > 0
+                if (player.lateSubs) lateTimer.restart()
+                player.addSidecars(player.plan.subtitles)
+            }
+        }
         function onTracksChanged() {
-            if (player.defaultsApplied || !player.plan) return
+            if (!player.plan) return
+            if (player.lateSubs && player.defaultsApplied && player.tracksOf("sub").filter(t => t.external).length >= player.plan.subtitles.length) player.settleSubtitles()
+            if (player.defaultsApplied) return
             var audio = player.tracksOf("audio")
             if (!audio.length) return
             player.defaultsApplied = true
-            var subs = player.tracksOf("sub")
-            var chosen = audio.find(t => t.selected)
             var mine = player.choices[player.choiceKey] || {}
             var wantedAudio = mine.audio ? player.likeChoice(audio, mine.audio) : undefined
-            if (wantedAudio) { chosen = wantedAudio; player.video.setAudioTrack(wantedAudio.id) }
-            if (mine.sub === null) { player.video.setSubtitleTrack(0); return }
-            var wantedSub = mine.sub ? player.likeChoice(subs, mine.sub) : undefined
-            if (wantedSub) { player.video.setSubtitleTrack(wantedSub.id); return }
-            var same = chosen && chosen.lang && Settings.subtitleLang && String(chosen.lang).indexOf(Settings.subtitleLang.slice(0, 2)) === 0
-            var want = Settings.subtitleMode === "always" || (Settings.subtitleMode === "foreign" && !same)
-            if (!want) { player.video.setSubtitleTrack(0); return }
-            var match = subs.find(t => t.lang && String(t.lang).indexOf(Settings.subtitleLang.slice(0, 2)) === 0 && !t.forced) || subs.find(t => t.lang && String(t.lang).indexOf(Settings.subtitleLang.slice(0, 2)) === 0)
-            player.video.setSubtitleTrack(match ? match.id : 0)
+            if (wantedAudio) player.video.setAudioTrack(wantedAudio.id)
+            player.pickSubtitle(wantedAudio)
         }
         function onEnded() { player.ended = true; if (player.sleepMinutes < 0) player.sleepMinutes = 0 }
     }
-    onPlanChanged: defaultsApplied = false
+    onPlanChanged: { defaultsApplied = false; lateSubs = false }
     onSkippableChanged: if (skippable && !Sync.active && Settings.skipIntro === "auto" && !skipped[skippable.start]) { skipped[skippable.start] = true; video.seek(skippable.end) }
-    onShowNextChanged: { if (showNext && Settings.autoplayNext && sleepMinutes >= 0) { countdown = 5; nextTimer.restart() } else { nextTimer.stop(); countdown = -1 } }
-    Timer { id: nextTimer; interval: 1000; repeat: true; onTriggered: { player.countdown--; if (player.countdown <= 0) { stop(); player.playNext() } } }
+    onShowNextChanged: { if (showNext && Settings.autoplayNext && sleepMinutes >= 0) { countdown = Settings.nextCountdown; nextTimer.restart() } else { nextTimer.stop(); countdown = -1 } }
+    Timer { id: nextTimer; interval: 1000; repeat: true; onTriggered: { player.countdown--; if (player.countdown <= 0) { stop(); player.advance() } } }
     Timer { id: hideTimer; interval: Math.max(1, Settings.controlsHide) * 1000; running: Settings.controlsHide > 0; onTriggered: if (!player.keepShown) player.shown = false }
     Timer { id: leaveTimer; interval: 700; onTriggered: if (!player.hovering && !player.keepShown) player.shown = false }
     Timer { id: pauseTimer; interval: 3000; running: player.video.paused && player.active; onTriggered: player.pausedAWhile = true }
@@ -319,7 +390,9 @@ FocusScope {
     Timer { interval: 10000; repeat: true; running: player.active && player.plan !== null; onTriggered: Api.report("Progress", player.item.Id, player.plan, player.video.position, player.video.paused) }
 
     // ---- input ----
-    HoverHandler { id: hover; onHoveredChanged: { player.hovering = hovered; if (hovered) player.wake(); else leaveTimer.restart() } onPointChanged: player.wake() }
+    property point pointer
+    HoverHandler { id: hover; onHoveredChanged: { player.hovering = hovered; if (hovered) player.wake(); else leaveTimer.restart() }
+        onPointChanged: { var at = point.scenePosition; if (Math.abs(at.x - player.pointer.x) + Math.abs(at.y - player.pointer.y) > 6) player.attend(); player.pointer = at; player.wake() } }
     MouseArea {
         anchors.fill: parent; acceptedButtons: Qt.LeftButton; hoverEnabled: true
         cursorShape: player.uiVisible ? Qt.ArrowCursor : Qt.BlankCursor
@@ -331,13 +404,14 @@ FocusScope {
     property double lastTap: 0
     property string flashSide: ""
     function tapped(x) {
+        attend()
         if (!Nav.touch) { if (menu !== "") menu = ""; else toggle(); return }
         var side = x < width / 3 ? "left" : (x > width * 2 / 3 ? "right" : "center")
         if (menu !== "") { menu = ""; lastTap = 0; return }
         var now = Date.now()
         if (side !== "center" && now - lastTap < 300) {
             sideHide.stop(); lastTap = 0
-            bump(side === "left" ? -10 : 10); flashSide = side; flashTimer.restart()
+            bump(side === "left" ? -skip : skip); flashSide = side; flashTimer.restart()
             return
         }
         if (!shown) { wake(); lastTap = side === "center" ? 0 : now; return }
@@ -350,14 +424,16 @@ FocusScope {
         visible: player.flashSide !== ""
         x: player.flashSide === "left" ? parent.width * 0.08 : parent.width * 0.92 - width; anchors.verticalCenter: parent.verticalCenter
         width: Math.min(parent.width, parent.height) * 0.18; height: width; radius: width / 2; color: Qt.rgba(0, 0, 0, 0.55)
-        Text { anchors.centerIn: parent; text: (player.flashSide === "left" ? "−" : "+") + "10 s"; color: "white"; font.pixelSize: 22; font.bold: true }
+        Text { anchors.centerIn: parent; text: (player.flashSide === "left" ? "−" : "+") + player.skip + " s"; color: "white"; font.pixelSize: 22; font.bold: true }
     }
     Keys.onPressed: event => {
-        player.wake()
+        player.wake(); player.attend()
+        // while a question is up its buttons have the keyboard, and only leaving is left to the player
+        if (player.asking !== null || player.stillThere) { if (event.key === Qt.Key_Escape) leave(); event.accepted = true; return }
         switch (event.key) {
         case Qt.Key_Space: case Qt.Key_K: if (!event.isAutoRepeat) player.toggle(); break
-        case Qt.Key_Right: case Qt.Key_L: bump(10); break
-        case Qt.Key_Left: case Qt.Key_J: bump(-10); break
+        case Qt.Key_Right: case Qt.Key_L: bump(skip); break
+        case Qt.Key_Left: case Qt.Key_J: bump(-skip); break
         case Qt.Key_PageDown: bump(60); break
         case Qt.Key_PageUp: bump(-60); break
         case Qt.Key_Home: seekTo(0); wake(); break
@@ -418,7 +494,7 @@ FocusScope {
     }
 
     // ---- state ----
-    BusyIndicator { anchors.centerIn: parent; running: player.active && player.failure === "" && player.video.error === "" && (player.plan === null || player.video.buffering); visible: running }
+    BusyIndicator { anchors.centerIn: parent; running: player.active && player.failure === "" && player.video.error === "" && player.asking === null && (player.plan === null || player.video.buffering); visible: running }
     ColumnLayout {
         visible: player.failure !== "" || player.video.error !== ""
         anchors.centerIn: parent; width: Math.min(620, parent.width - 48); spacing: 14
@@ -461,7 +537,7 @@ FocusScope {
 
     // next episode
     Rectangle {
-        visible: player.showNext
+        visible: player.showNext && !player.stillThere
         anchors.right: parent.right; anchors.rightMargin: player.pad; anchors.bottom: parent.bottom; anchors.bottomMargin: (player.uiVisible ? 150 * player.cs : 40)
         width: Math.min(380, parent.width - 2 * player.pad); height: 80; radius: Theme.radius; color: Qt.rgba(0.06, 0.06, 0.06, 0.94); border.color: Qt.rgba(1, 1, 1, 0.2)
         Row {
@@ -514,6 +590,27 @@ FocusScope {
         }
     }
 
+    // the two questions the player can ask, over the controls
+    Rectangle {
+        visible: player.asking !== null || player.stillThere
+        anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.82)
+        MouseArea { anchors.fill: parent }
+        Column {
+            anchors.centerIn: parent; width: Math.min(420, parent.width - 48); spacing: 12
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: "white"; font.pixelSize: 24; font.bold: true; bottomPadding: 8
+                text: player.stillThere ? "Are you still watching?" : player.item ? (player.item.Type === "Episode" ? Theme.episodeLine(player.item.ParentIndexNumber, player.item.IndexNumber, player.item.Name) : player.item.Name) : "" }
+            Btn { id: first; objectName: "askFirst"; anchors.horizontalCenter: parent.horizontalCenter; primary: true; glyph: "play"
+                text: player.stillThere ? "Keep watching" : player.asking ? "Resume from " + Util.clock(player.asking.at) : ""
+                onVisibleChanged: if (visible) Qt.callLater(function () { first.forceActiveFocus(Qt.TabFocusReason) })
+                KeyNavigation.down: second
+                onClicked: if (player.stillThere) player.carryOn(); else player.answer(player.asking.at) }
+            Btn { id: second; objectName: "askSecond"; anchors.horizontalCenter: parent.horizontalCenter; text: player.stillThere ? "Stop" : "Start from the beginning"
+                KeyNavigation.up: first
+                onClicked: if (player.stillThere) player.leave(); else player.answer(0) }
+            Btn { anchors.horizontalCenter: parent.horizontalCenter; visible: !player.stillThere; text: "Back"; onClicked: player.leave() }
+        }
+    }
+
     // ---- pop-ups ----
     PlayerMenus { id: menus; player: player; anchors.fill: parent }
 
@@ -545,8 +642,8 @@ FocusScope {
         })[controlId]
     }
     Component { id: playC; PlayerButton { iconName: player.video.paused ? "play" : "pause"; size: Theme.disney ? 50 : player.layout.icon; label: player.video.paused ? "Play" : "Pause"; onActivated: player.toggle() } }
-    Component { id: back10C; PlayerButton { iconName: "back10"; size: Theme.disney ? 40 : player.layout.icon; label: "Back 10 seconds"; onActivated: player.bump(-10) } }
-    Component { id: fwd10C; PlayerButton { iconName: "fwd10"; size: Theme.disney ? 40 : player.layout.icon; label: "Forward 10 seconds"; onActivated: player.bump(10) } }
+    Component { id: back10C; PlayerButton { iconName: "back10"; size: Theme.disney ? 40 : player.layout.icon; label: "Back " + player.skip + " seconds"; onActivated: player.bump(-player.skip) } }
+    Component { id: fwd10C; PlayerButton { iconName: "fwd10"; size: Theme.disney ? 40 : player.layout.icon; label: "Forward " + player.skip + " seconds"; onActivated: player.bump(player.skip) } }
     Component { id: nextC; PlayerButton { iconName: "next"; label: Theme.words.next; onActivated: player.playNext() } }
     Component { id: episodesC; PlayerButton { id: b; iconName: "episodes"; label: Theme.words.episodes; onActivated: { player.menuAnchor = b.mapToItem(player, b.width / 2, 0).x; player.menu = player.menu === "episodes" ? "" : "episodes" } } }
     Component { id: tracksC; PlayerButton { id: b; iconName: "speech"; label: Theme.words.audioSubtitles; onActivated: { player.menuAnchor = b.mapToItem(player, b.width / 2, 0).x; player.menu = player.menu === "tracks" ? "" : "tracks" } } }

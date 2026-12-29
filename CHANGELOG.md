@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.0.16 (2026-12-28)
+
+### Added
+- Settings > Downloads: keep smaller 1080p, 720p or 480p copies instead of the original, chosen separately for TV
+  episodes and films. The server converts them, and their text subtitles are saved with them.
+- Settings > Downloads: "Keep next episodes ready" deletes a downloaded episode once you finish it and downloads the
+  ones after it.
+- Streaming quality: watch in 1080p, 720p or 480p on a slow connection. The server converts the video as you watch.
+  Lower qualities, for watching or downloading, need a server that can convert video and lets your account.
+- Choose how far the back and forward buttons jump (5, 10, 15 or 30 seconds).
+- Choose what happens with something part watched: carry on, ask each time, or start from the beginning.
+- Choose the length of the next episode countdown, and have it ask "Are you still watching?" after a few episodes.
+
+### Changed
+- "Others watching", including "Popular with others", only counts people shown on the server's sign-in screen. Accounts
+  hidden there are left out.
+- Adult titles are left out of it too: anything rated X, NC-17 or R-18, anything from Vivamax, and anything tagged as
+  adult. To hide any other title, give it a custom rating of X on the server.
+
+### Fixed
+- On the Downloads page, Cancel only started the download over, Delete left the title in the list and Try again did
+  nothing. While something was downloading, a click could also be missed altogether.
+
 ## 1.0.15 (2026-12-26)
 
 ### Added

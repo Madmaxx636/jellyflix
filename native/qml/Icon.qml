@@ -68,6 +68,6 @@ Item {
                 }
             }
         }
-        Text { visible: icon.name === "back10" || icon.name === "fwd10"; x: 0; y: 9; width: 24; horizontalAlignment: Text.AlignHCenter; text: "10"; color: icon.color; font.pixelSize: 7; font.bold: true }
+        Text { visible: icon.name === "back10" || icon.name === "fwd10"; x: 0; y: 9; width: 24; horizontalAlignment: Text.AlignHCenter; text: Settings.skipSeconds; color: icon.color; font.pixelSize: 7; font.bold: true }
     }
 }

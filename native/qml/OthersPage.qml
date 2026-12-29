@@ -27,6 +27,7 @@ PageBase {
         visible: Others.known && !Others.admin; width: Math.min(700, parent.width); wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 14; bottomPadding: 18
         text: "Jellyfin only tells administrator accounts what other people watch. Watch together groups are open to everyone and show up here: someone who is watching opens one with “Let others join” in the player."
     }
+    Text { visible: Others.admin; width: parent.width; wrapMode: Text.Wrap; color: Theme.muted; font.pixelSize: 13; bottomPadding: 14; text: "Adult titles, and accounts hidden from the server's sign-in screen, are left out." }
     LoadError { message: Others.error; what: "who is watching" }
     Text { visible: Others.admin && Others.loaded && Others.now.length === 0 && Others.error === ""; color: Theme.muted; font.pixelSize: 15; bottomPadding: 18; text: "Nobody else is watching anything right now." }
 

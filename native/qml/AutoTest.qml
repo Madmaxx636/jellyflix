@@ -634,6 +634,301 @@ Item {
             })
         })
     }
+    // the page's own buttons, which is what a person presses
+    function downloadButtons() {
+        var all = function (item, name, out) {
+            if (item.objectName === name && item.visible) out.push(item)
+            for (var i = 0; i < item.children.length; i++) all(item.children[i], name, out)
+            return out
+        }
+        var buttons = name => page("downloads") ? all(page("downloads"), name, []) : []
+        var mock = (path, then) => Backend.request("GET", Api.session.server + path, "", "", then)
+        var held = () => Downloads.mine().map(e => e.id).join()
+        Api.items({ types: ["Movie"], sortBy: "SortName", start: 2, limit: 2 }, function (r) {
+            var first = r.items[0], second = r.items[1]
+            mock("/__hold?on=1", function () {
+                Nav.navigate("downloads", {})
+                Downloads.add([first, second])
+                until("downloads: one is on its way and another waits its turn", () => buttons("downloadRemove").length === 2 && Downloads.mine()[0].got > 0, function () {
+                    var button = buttons("downloadRemove")[0], moved = Downloads.version
+                    later(600, function () {
+                    check("downloads: the buttons stay put while it moves", Downloads.version > moved && buttons("downloadRemove")[0] === button, (Downloads.version - moved) + " updates")
+                    buttons("downloadRemove")[0].clicked()
+                    later(800, function () {
+                        check("downloads: Cancel takes it off the list and the next one starts", held() === second.Id && Downloads.mine()[0].got > 0, held())
+                        buttons("downloadRemove")[0].clicked()
+                        later(800, function () {
+                            check("downloads: cancelling the last one leaves nothing running", held() === "" && Downloads.fetching === "", held() + " " + Downloads.fetching)
+                            mock("/__hold?on=0", () => mock("/__fail?match=/Download&status=500", function () {
+                                Downloads.add([first])
+                                until("downloads: one that fails offers to try again", () => buttons("downloadRetry").length === 1, function () {
+                                    mock("/__fail?match=/Download", function () {
+                                        buttons("downloadRetry")[0].clicked()
+                                        until("downloads: Try again fetches it", () => Downloads.ready(first.Id) !== null, function () {
+                                            var file = Downloads.ready(first.Id).file
+                                            later(300, function () {
+                                                buttons("downloadRemove")[0].clicked()
+                                                later(500, function () {
+                                                    check("downloads: the Delete button removes it and its file", held() === "" && !Backend.fileExists(file), held())
+                                                    downloadQuality()
+                                                })
+                                            })
+                                        })
+                                    })
+                                })
+                            }))
+                        })
+                    })
+                    })
+                })
+            })
+        })
+    }
+    // ---- what the download and playback settings do ----
+    function mock(path, then) { Backend.request("GET", Api.session.server + path, "", "", r => then(r.data)) }
+    function onScreen(item, name) {
+        if (!item) return null
+        if (item.objectName === name && item.visible) return item
+        for (var i = 0; i < item.children.length; i++) { var hit = onScreen(item.children[i], name); if (hit) return hit }
+        return null
+    }
+    function films(start, count, then) { Api.items({ types: ["Movie"], sortBy: "SortName", start: start, limit: count }, r => then(r.items)) }
+    function downloadQuality() {
+        films(5, 4, function (movies) {
+            var small = movies[0], converted = movies[1], refused = movies[2], broken = movies[3]
+            Settings.downloadMovies = "1080"
+            Downloads.add([small])
+            until("quality: a film that already fits is saved as it is", () => Downloads.ready(small.Id) !== null, function () {
+                check("quality: and isn't called a smaller copy", Downloads.entry(small.Id).quality === "original", Downloads.entry(small.Id).quality)
+                Downloads.remove(Downloads.entry(small.Id))
+                Settings.downloadMovies = "720"
+                Downloads.add([converted])
+                until("quality: a smaller copy is converted by the server and saved", () => Downloads.ready(converted.Id) !== null, function () {
+                    var e = Downloads.entry(converted.Id), file = e.file, subs = e.subs.map(s => s.file)
+                    check("quality: with its subtitles beside it, your language first", subs.length === 3 && subs.every(f => Backend.fileExists(f)) && e.subs[0].lang === "eng" && e.subs[2].lang === "spa", JSON.stringify(e.subs.map(s => s.lang)))
+                    check("quality: all the pieces arrived", e.got > 100000 && e.total === e.got, e.got + " of " + e.total)
+                    mock("/__asked", function (asked) {
+                        var q = asked.playbackInfo
+                        check("quality: the server is asked for 720p", q.MaxStreamingBitrate === 4000000 && q.EnableTranscoding === true, JSON.stringify(q.MaxStreamingBitrate))
+                        check("quality: naming the version, with no subtitles drawn into the picture", q.MediaSourceId === "ms1" && q.SubtitleStreamIndex === -1 && q.AudioStreamIndex === 1, JSON.stringify([q.MediaSourceId, q.SubtitleStreamIndex, q.AudioStreamIndex]))
+                        check("quality: and told to stop converting afterwards", asked.stopped.length === 1, JSON.stringify(asked.stopped))
+                        mock("/__fail?match=&status=500", function () {
+                            Settings.resumeMode = "start"
+                            Settings.subtitleMode = "always"
+                            app.playerPage.choices = ({})
+                            Nav.play(converted, {})
+                            until("quality: the smaller copy plays with no server, to its full length", () => app.playerPage.plan !== null && app.playerPage.plan.offline === true && app.videoItem.position > 1 && app.videoItem.duration > 9, function () {
+                                until("quality: and has its subtitles, switched on as the settings say", () => app.playerPage.tracksOf("sub").filter(t => t.external).length === 3 && app.playerPage.tracksOf("sub").some(t => t.selected && String(t.lang).indexOf("en") === 0), function () {
+                                    app.playerPage.leave()
+                                    Settings.resumeMode = "resume"
+                                    Settings.subtitleMode = "foreign"
+                                    mock("/__fail?match=", function () {
+                                        later(700, function () {
+                                            Downloads.remove(Downloads.entry(converted.Id))
+                                            check("quality: deleting takes the subtitles too", !Backend.fileExists(file) && !subs.some(f => Backend.fileExists(f)))
+                                            refusals(refused, broken)
+                                        })
+                                    })
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+    function refusals(refused, broken) {
+        mock("/__policy?download=0", function () {
+            Downloads.add([refused])
+            until("quality: an account that may not download isn't given a converted copy either", () => (Downloads.entry(refused.Id) || {}).error === "This account isn't allowed to download on the server.", function () {
+                mock("/__policy?convert=0", function () {
+                    Downloads.retry(Downloads.entry(refused.Id))
+                    until("quality: a server that won't convert says so", () => String((Downloads.entry(refused.Id) || {}).error).indexOf("won't convert") > 0, function () {
+                        mock("/__policy", function () {
+                            Downloads.remove(Downloads.entry(refused.Id))
+                            mock("/__fail?match=seg3&status=500", function () {
+                                Downloads.add([broken])
+                                until("quality: a conversion that stops part way is not passed off as the film", () => (Downloads.entry(broken.Id) || {}).error !== "" && Downloads.entry(broken.Id).done === false && Downloads.fetching === "", function () {
+                                    mock("/__fail?match=seg3", function () {
+                                        Downloads.retry(Downloads.entry(broken.Id))
+                                        until("quality: and Try again gets all of it", () => Downloads.ready(broken.Id) !== null, function () {
+                                            Downloads.remove(Downloads.entry(broken.Id))
+                                            Settings.downloadMovies = "original"
+                                            keepNext()
+                                        })
+                                    })
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+    function keepNext() {
+        var held = () => Downloads.mine().map(e => e.id).join()
+        var autoplay = Settings.autoplayNext
+        Api.items({ ids: ["s2e2x1"] }, function (r) {
+            Settings.keepNext = 2; Settings.autoplayNext = false
+            Downloads.add(r.items)
+            until("keep next: an episode is downloaded", () => Downloads.ready("s2e2x1") !== null, function () {
+                Downloads.entry("s2e2x1").item.RunTimeTicks = 120000000    // the test clip's twelve seconds
+                var file = Downloads.ready("s2e2x1").file
+                Nav.play(r.items[0], { start: 0 })
+                until("keep next: it plays", () => app.playerPage.plan !== null && app.videoItem.position > 1, function () {
+                    app.playerPage.leave()
+                    later(2600, function () {
+                        check("keep next: one left part way stays", held() === "s2e2x1", held())
+                        Nav.play(r.items[0], { start: 0 })
+                        until("keep next: it plays again", () => app.playerPage.plan !== null && app.videoItem.position > 1, function () {
+                            app.videoItem.seek(11.2)
+                            until("keep next: to the end", () => app.videoItem.position > 11 || app.playerPage.ended, function () {
+                                app.playerPage.leave()
+                                until("keep next: a finished one makes way for the two after it", () => held() === "s2e2x2,s2e2x3" && Downloads.ready("s2e2x3") !== null && !Backend.fileExists(file), function () {
+                                    mock("/__fail?match=&status=500", function () {
+                                        Nav.play(Downloads.entry("s2e2x2").item, { start: 0 })
+                                        until("keep next: with no server, the next downloaded episode still follows", () => app.playerPage.upNext !== null && app.playerPage.upNext.Id === "s2e2x3", function () {
+                                            app.playerPage.leave()
+                                            mock("/__fail?match=", function () {
+                                                Settings.keepNext = 0; Settings.autoplayNext = autoplay
+                                                Downloads.mine().slice().forEach(e => Downloads.remove(e))
+                                                resuming()
+                                            })
+                                        })
+                                    })
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+    function resuming() {
+        films(12, 1, function (movies) {
+            var movie = movies[0]
+            var started = (name, then) => until(name, () => app.playerPage.plan !== null && app.videoItem.position > 0.3, then)
+            var askedFirst = (name, then) => until(name, () => app.playerPage.asking !== null && onScreen(app.playerPage, "askSecond") !== null, then)
+            Settings.resumeMode = "ask"
+            Nav.play(movie, { resumeAt: 6 })
+            askedFirst("resume: Ask me each time asks before anything plays", function () {
+                check("resume: and names where you were", app.playerPage.plan === null && onScreen(app.playerPage, "askFirst").text === "Resume from 0:06", onScreen(app.playerPage, "askFirst").text)
+                onScreen(app.playerPage, "askSecond").clicked()
+                started("resume: Start from the beginning plays from the start", function () {
+                    check("resume: at nought", app.playerPage.startAt === 0 && app.playerPage.asking === null, app.playerPage.startAt)
+                    app.playerPage.leave()
+                    Nav.play(movie, { resumeAt: 6 })
+                    askedFirst("resume: it asks again next time", function () {
+                        later(300, function () {
+                            press(Qt.Key_Return)    // the first button has the keyboard
+                            started("resume: Enter carries on", function () {
+                                check("resume: from where you were", app.playerPage.startAt === 6, app.playerPage.startAt)
+                                app.playerPage.leave()
+                                Nav.play(movie, { resumeAt: 6, resume: true })
+                                started("resume: a Resume button doesn't ask", function () {
+                                    check("resume: and resumes", app.playerPage.startAt === 6 && app.playerPage.asking === null, app.playerPage.startAt)
+                                    app.playerPage.leave()
+                                    Settings.resumeMode = "start"
+                                    Nav.play(movie, { resumeAt: 6 })
+                                    started("resume: Start from the beginning is followed without asking", function () {
+                                        check("resume: from nought", app.playerPage.startAt === 0 && app.playerPage.asking === null, app.playerPage.startAt)
+                                        app.playerPage.leave()
+                                        Settings.resumeMode = "resume"
+                                        skipping(movie)
+                                    })
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+    function skipping(movie) {
+        Settings.skipSeconds = 5
+        Nav.play(movie, { start: 0 })
+        until("skip: a film is playing", () => app.playerPage.plan !== null && app.videoItem.position > 0.3, function () {
+            app.videoItem.paused = true
+            app.videoItem.seek(2)
+            until("skip: from two seconds in", () => Math.abs(app.videoItem.position - 2) < 0.6, function () {
+                press(Qt.Key_Right)
+                until("skip: the arrow jumps as far as you chose", () => Math.abs(app.videoItem.position - 7) < 0.8, function () {
+                    check("skip: and the buttons say so", onScreen(app.playerPage, "button-fwd10").label === "Forward 5 seconds", onScreen(app.playerPage, "button-fwd10").label)
+                    app.playerPage.leave()
+                    Settings.skipSeconds = 10
+                    autoplaying()
+                })
+            })
+        })
+    }
+    function autoplaying() {
+        var autoplay = Settings.autoplayNext
+        Settings.autoplayNext = true; Settings.stillWatching = 2; Settings.nextCountdown = 10
+        Api.items({ ids: ["s2e2x1"] }, function (r) {
+            Nav.play(r.items[0], { start: 0 })
+            until("autoplay: an episode is playing", () => app.playerPage.upNext !== null && app.videoItem.position > 0.3, function () {
+                app.videoItem.seek(9.5)
+                until("autoplay: the countdown is as long as you chose", () => app.playerPage.countdown === 10, function () {
+                    Settings.nextCountdown = 5
+                    app.playerPage.advance()    // as when it runs out
+                    until("autoplay: the next one starts by itself", () => app.playerPage.item.Id === "s2e2x2" && app.playerPage.upNext !== null && app.videoItem.position > 0.3 && app.videoItem.position < 8, function () {
+                        check("autoplay: that is one episode nobody asked for", app.playerPage.unattended === 1, app.playerPage.unattended)
+                        app.videoItem.seek(9.5)
+                        until("autoplay: after the second, it asks if you're still watching", () => app.playerPage.stillThere && app.videoItem.paused && onScreen(app.playerPage, "askFirst") !== null, function () {
+                            check("autoplay: and waits", app.playerPage.item.Id === "s2e2x2" && app.playerPage.countdown === -1, app.playerPage.item.Id)
+                            onScreen(app.playerPage, "askFirst").clicked()
+                            until("autoplay: Keep watching goes on to the next", () => app.playerPage.item.Id === "s2e2x3" && app.videoItem.position > 0.3 && !app.videoItem.paused, function () {
+                                check("autoplay: and the count starts again", app.playerPage.unattended === 0 && !app.playerPage.stillThere, app.playerPage.unattended)
+                                app.playerPage.leave()
+                                Settings.autoplayNext = autoplay; Settings.stillWatching = 0
+                                converting()
+                            })
+                        })
+                    })
+                })
+            })
+        })
+    }
+    function converting() {
+        films(14, 1, function (movies) {
+            var movie = movies[0]
+            Settings.streamQuality = "720"
+            Settings.subtitleMode = "always"
+            app.playerPage.choices = ({})
+            Nav.play(movie, { start: 0 })
+            until("stream: a lower quality is converted by the server, and plays", () => app.playerPage.plan !== null && app.videoItem.position > 1.5 && app.videoItem.duration > 9, function () {
+                var p = app.playerPage.plan
+                check("stream: as a converted stream", p.converted && p.url.indexOf("master.m3u8") > 0 && p.quality === "720", p.url.replace(/.*\/videos/, "").slice(0, 60))
+                check("stream: with the subtitles from inside the file", p.subtitles.length === 3, p.subtitles.length)
+                check("stream: and every sound track on offer", app.playerPage.serverSound.length === 2, app.playerPage.serverSound.length)
+                until("stream: and your subtitle setting is followed", () => app.playerPage.tracksOf("sub").some(t => t.selected && String(t.lang).indexOf("en") === 0), function () {
+                Settings.subtitleMode = "foreign"
+                app.videoItem.seek(5)
+                until("stream: seeking works", () => Math.abs(app.videoItem.position - 5) < 2, function () {
+                    app.playerPage.useSound(app.playerPage.serverSound[1])
+                    until("stream: choosing another sound track carries on from there", () => app.playerPage.plan.audio === 2 && app.playerPage.plan.url.indexOf("AudioStreamIndex=2") > 0 && app.videoItem.position > 4, function () {
+                        app.playerPage.leave()
+                        app.playerPage.choices = ({})
+                        var lang = Settings.audioLang
+                        Settings.audioLang = "spa"
+                        Nav.play(movie, { start: 0 })
+                        until("stream: your language is the track asked for", () => app.playerPage.plan !== null && app.playerPage.plan.audio === 2 && app.videoItem.position > 0.3, function () {
+                            app.playerPage.leave()
+                            Settings.audioLang = lang
+                            Settings.streamQuality = "1080"
+                            Nav.play(movie, { start: 0 })
+                            until("stream: a film within the limit plays as it is", () => app.playerPage.plan !== null && !app.playerPage.plan.converted && app.playerPage.plan.url.indexOf("static=true") > 0 && app.videoItem.position > 0.3, function () {
+                                app.playerPage.leave()
+                                Settings.streamQuality = "original"
+                                remoteControl()
+                            })
+                        })
+                    })
+                })
+                })
+            })
+        })
+    }
     function downloads() {
         Api.items({ types: ["Movie"], sortBy: "SortName", start: 1, limit: 1 }, function (r) {
             var movie = r.items[0]
@@ -653,7 +948,7 @@ Item {
                                     until("downloads: and sent once it answers", () => Downloads.entry(movie.Id).unsent === false, function () {
                                         Downloads.remove(Downloads.entry(movie.Id))
                                         check("downloads: deleting removes the file", Downloads.mine().length === 0 && !Backend.fileExists(file))
-                                        remoteControl()
+                                        downloadButtons()
                                     })
                                 })
                             })
@@ -721,15 +1016,22 @@ Item {
             return null
         }
         var asAdmin = (on, then) => Backend.request("GET", server + "/__admin?set=" + (on ? 1 : 0), "", "", function () { Others.clear(); Others.refresh(); then() })
-        Nav.navigate("home", {})
+        var listed = (ids, then) => Backend.request("GET", server + "/__users?listed=" + ids, "", "", then)
+        var rated = r => Others.adult({ OfficialRating: r })
+        check("others: adult ratings are told from the others", ["X", "XXX", "NC-17", "R-18", "R18+", "PH-R-18", "GB-R18", "AU-X18+"].every(rated) && !["", "G", "PG-13", "R", "TV-MA", "FSK-16", "GB-15"].some(rated) && Others.adult({ CustomRating: "X" }) && !Others.adult({ Studios: [{ Name: "Viva Films" }], Tags: ["erotic thriller"] }))
+        listed("u1,u2,u3", function () { Others.clear(); Others.refresh(); Nav.navigate("home", {}) })
         until("others: someone watching shows up on Home, with their name", () => page("home") && findCards(page("home"), []).some(c => c.item && c.item.badge === "guest is watching"), function () {
+            var badges = findCards(page("home"), []).filter(c => c.item && c.item.badge).map(c => c.item.badge)
+            check("others: a hidden account and an adult title are not shown as watching", badges.every(b => b === "guest is watching"), badges.join())
             Nav.navigate("others", {})
             until("others: an administrator sees who is watching, not themselves or anyone idle", () => page("others") && Others.now.length === 1 && Others.now[0].userName === "guest", function () {
                 check("others: and how far they are", Others.now[0].item.Id === "m45" && Others.now[0].position === 5, Others.now[0].item.Id + " at " + Others.now[0].position)
                 until("others: their watch together group can be joined", () => onScreen(page("others"), "joinThem") !== null, function () {
                     until("others: what each person has watched most is listed", () => Others.people.length === 2 && Others.popular.length > 0, function () {
                         var guest = Others.people[0], ids = Others.popular.map(t => t.Id).join()
-                        check("others: a show counts all its episodes, and a disabled account is left out", guest.name === "guest" && guest.titles[0].Id === "s9", guest.name + ": " + guest.titles.map(t => t.Id).join())
+                        var seen = Others.people.map(p => p.name + ": " + p.titles.map(t => t.Id).join()).join("; ")
+                        check("others: a show counts all its episodes, and a hidden account is left out", guest.name === "guest" && guest.titles[0].Id === "s9" && Others.people[1].name === "sam", seen)
+                        check("others: adult titles are in nobody's list", !Others.people.some(p => p.titles.some(t => t.Id.startsWith("ad"))) && !Others.popular.some(t => t.Id.startsWith("ad")), seen + " | " + ids)
                         check("others: suggestions start with what most people watch and leave out what you have seen", ids === "m43,m41", ids)
                         joinThem()
                     })
@@ -756,7 +1058,15 @@ Item {
         }
         function ordinary() {
             until("others: an ordinary account is shown the open groups and nobody's viewing", () => Others.known && !Others.admin && Others.openGroups.length === 1 && Others.now.length === 0 && Others.nowCards.length === 0 && Others.people.length === 0, function () {
-                asAdmin(true, browse)
+                asAdmin(true, hiding)
+            })
+        }
+        function hiding() {
+            until("others: an administrator again", () => Others.people.length === 2, function () {
+                listed("u1,u2", function () {
+                    Others.refresh()
+                    until("others: someone hidden from the sign-in screen drops out", () => Others.people.length === 1 && Others.people[0].name === "guest" && Others.popular.map(t => t.Id).join() === "m41,m43", browse)
+                })
             })
         }
     }
@@ -832,7 +1142,7 @@ Item {
         Settings.touchMode = "auto"; Settings.touched = false
         Nav.navigate("settings", {})
         until("settings: the page opens with its sections", () => page("settings") !== null, function () {
-            check("settings: the options are there", page("settings").sections.length === 5 && page("settings").sections.reduce((n, s) => n + s.rows.length, 0) > 30, page("settings").sections.reduce((n, s) => n + s.rows.length, 0) + " options")
+            check("settings: the options are there", page("settings").sections.length === 6 && page("settings").sections.reduce((n, s) => n + s.rows.length, 0) > 30, page("settings").sections.reduce((n, s) => n + s.rows.length, 0) + " options")
             Settings.rowSeasonal = true
             history()
         })

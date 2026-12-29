@@ -93,7 +93,7 @@ MpvItem::MpvItem(QQuickItem *parent) : QQuickFramebufferObject(parent) {
     mpv_set_option_string(m_mpv, "cache", "yes");
     mpv_set_option_string(m_mpv, "demuxer-max-bytes", "150MiB");
     mpv_set_option_string(m_mpv, "demuxer-readahead-secs", "60");
-    mpv_set_option_string(m_mpv, "sub-auto", "fuzzy");
+    mpv_set_option_string(m_mpv, "sub-auto", "no");    // the app adds subtitle files itself, or a download's would show twice
     mpv_set_option_string(m_mpv, "slang", "eng,en");
     mpv_set_option_string(m_mpv, "network-timeout", "30");
     if (qEnvironmentVariableIntValue("JELLYFLIX_HEADLESS") == 1) { // the test rig: no picture, no sound

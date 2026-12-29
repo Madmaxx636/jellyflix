@@ -99,7 +99,7 @@ PageBase {
             detailActions: [
                 Btn { visible: page.playTarget !== null; primary: true; glyph: "play"; objectName: "play"
                     text: page.resuming ? (page.resumeSec >= 60 ? Theme.words.resume + " (" + Math.round(page.resumeSec / 60) + " min in)" : Theme.words.resume) : Theme.words.play
-                    onClicked: Nav.play(page.playTarget, page.version ? { sourceId: page.version } : {}) },
+                    onClicked: Nav.play(page.playTarget, page.version ? { sourceId: page.version, resume: page.resuming } : { resume: page.resuming }) },
                 Btn { visible: page.playTarget !== null && page.resuming; text: Theme.words.playFromStart; onClicked: Nav.play(page.playTarget, page.version ? { start: 0, sourceId: page.version } : { start: 0 }) },
                 Select { objectName: "versions"; visible: page.versions.length > 1; value: page.version || (page.versions.length ? Api.pickSource(page.versions).Id : "")
                     height: 42; options: page.versions.map((s, i) => ({ value: s.Id, label: s.Name || ("Version " + (i + 1)) })); onPicked: v => page.version = v },
